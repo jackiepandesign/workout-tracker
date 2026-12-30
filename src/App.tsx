@@ -1,0 +1,46 @@
+import type { ReactNode } from 'react'
+import { useRoute } from './router'
+
+type Tab = 'workout' | 'history' | 'exercises' | 'settings'
+
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: 'workout', label: 'Workout', icon: <path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" /> },
+  { id: 'history', label: 'History', icon: <path d="M12 7v5l3 2M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /> },
+  { id: 'exercises', label: 'Exercises', icon: <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /> },
+  { id: 'settings', label: 'Settings', icon: <path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6" /> },
+]
+
+/** First route segment to the tab it belongs under; anything else is Workout. */
+const TAB_FOR: Record<string, Tab> = {
+  history: 'history',
+  exercises: 'exercises',
+  exercise: 'exercises',
+  settings: 'settings',
+}
+
+export default function App() {
+  const [section] = useRoute()
+  const tab = TAB_FOR[section] ?? 'workout'
+
+  return (
+    <>
+      <main className="screen">{renderScreen(tab)}</main>
+      <nav className="tabbar" aria-label="Main">
+        {TABS.map(({ id, label, icon }) => (
+          <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {icon}
+            </svg>
+            {label}
+          </a>
+        ))}
+      </nav>
+    </>
+  )
+}
+
+/** Placeholder titles until each screen gets its own file in src/screens/. */
+function renderScreen(tab: Tab) {
+  const { label } = TABS.find((t) => t.id === tab)!
+  return <h1 className="page-title">{label}</h1>
+}
