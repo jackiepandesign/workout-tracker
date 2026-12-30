@@ -1,5 +1,9 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, type ReactNode } from 'react'
+import RestTimer from './components/RestTimer'
+import { activeWorkout, setRest } from './data/store'
 import { useRoute } from './router'
+import ActiveWorkout from './screens/ActiveWorkout'
 import ExercisesScreen from './screens/ExercisesScreen'
 import RoutineEditor from './screens/RoutineEditor'
 import WorkoutHome from './screens/WorkoutHome'
@@ -26,6 +30,10 @@ export default function App() {
   // hasOwn, so that "#/constructor" does not find an inherited key.
   const tab = Object.hasOwn(TAB_FOR, section) ? TAB_FOR[section] : 'workout'
 
+  // Here and not in ActiveWorkout, so that a rest still counts down and beeps on the other tabs.
+  const active = useLiveQuery(activeWorkout)
+  const restEndsAt = active?.restEndsAt
+
   // A new screen starts at the top, not where the last one was scrolled to.
   useEffect(() => {
     document.documentElement.scrollTop = 0
@@ -33,7 +41,12 @@ export default function App() {
 
   return (
     <>
-      <main className="screen">{renderScreen(tab, section, id)}</main>
+      <main className={restEndsAt === undefined ? 'screen' : 'screen screen-resting'}>
+        {renderScreen(tab, section, id)}
+      </main>
+      {active && restEndsAt !== undefined && (
+        <RestTimer key={active.id} endsAt={restEndsAt} onChange={(endsAt) => setRest(active.id, endsAt)} />
+      )}
       <nav className="tabbar" aria-label="Main">
         {TABS.map(({ id, label, icon }) => (
           <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
@@ -52,6 +65,7 @@ function renderScreen(tab: Tab, section: string, id?: string) {
   if (section === 'routine') {
     return <RoutineEditor key={id} id={id === 'new' ? undefined : id} />
   }
+  if (section === 'workout' && id === 'active') return <ActiveWorkout />
   if (tab === 'workout') return <WorkoutHome />
   if (tab === 'exercises') return <ExercisesScreen />
 

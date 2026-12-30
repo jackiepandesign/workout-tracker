@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import ExercisePicker from '../components/ExercisePicker'
 import { db } from '../data/db'
 import { deleteRoutine, newId, saveRoutine } from '../data/store'
+import { exerciseLabels } from '../domain/labels'
 import { navigate } from '../router'
 import type { Routine } from '../types'
 
@@ -46,13 +47,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
   const names = new Map(exercises?.map((e) => [e.id, e.name]))
 
-  /** The exercise name, numbered from its second appearance so that button names stay unique. */
-  function label(index: number): string {
-    const { exerciseId } = items[index]
-    const name = names.get(exerciseId) ?? 'Unknown exercise'
-    const nth = items.slice(0, index + 1).filter((item) => item.exerciseId === exerciseId).length
-    return nth > 1 ? `${name} (${nth})` : name
-  }
+  const labels = exerciseLabels(
+    items.map((item) => item.exerciseId),
+    names,
+  )
 
   function change(next: typeof items) {
     setItems(next)
@@ -113,13 +111,13 @@ function RoutineForm({ saved }: { saved?: Routine }) {
         </label>
 
         {items.map((item, i) => (
-          <section key={item.key} className="card" aria-label={label(i)}>
-            <h2 className="card-title">{label(i)}</h2>
+          <section key={item.key} className="card" aria-label={labels[i]}>
+            <h2 className="card-title">{labels[i]}</h2>
             <div className="row">
               <button
                 type="button"
                 className="btn btn-icon"
-                aria-label={`Fewer sets for ${label(i)}`}
+                aria-label={`Fewer sets for ${labels[i]}`}
                 disabled={item.targetSets <= MIN_SETS}
                 onClick={() => setTarget(i, item.targetSets - 1)}
               >
@@ -131,7 +129,7 @@ function RoutineForm({ saved }: { saved?: Routine }) {
               <button
                 type="button"
                 className="btn btn-icon"
-                aria-label={`More sets for ${label(i)}`}
+                aria-label={`More sets for ${labels[i]}`}
                 disabled={item.targetSets >= MAX_SETS}
                 onClick={() => setTarget(i, item.targetSets + 1)}
               >
@@ -142,7 +140,7 @@ function RoutineForm({ saved }: { saved?: Routine }) {
               <button
                 type="button"
                 className="btn"
-                aria-label={`Move ${label(i)} up`}
+                aria-label={`Move ${labels[i]} up`}
                 disabled={i === 0}
                 onClick={() => move(i, -1)}
               >
@@ -151,7 +149,7 @@ function RoutineForm({ saved }: { saved?: Routine }) {
               <button
                 type="button"
                 className="btn"
-                aria-label={`Move ${label(i)} down`}
+                aria-label={`Move ${labels[i]} down`}
                 disabled={i === items.length - 1}
                 onClick={() => move(i, 1)}
               >
@@ -160,7 +158,7 @@ function RoutineForm({ saved }: { saved?: Routine }) {
               <button
                 type="button"
                 className="btn btn-danger"
-                aria-label={`Remove ${label(i)}`}
+                aria-label={`Remove ${labels[i]}`}
                 onClick={() => change(items.filter((_, j) => j !== i))}
               >
                 Remove

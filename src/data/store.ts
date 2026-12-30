@@ -20,7 +20,7 @@ export function ensureSeeded(): Promise<void> {
   })
 }
 
-async function readSettings(): Promise<Settings> {
+export async function readSettings(): Promise<Settings> {
   return (await db.settings.get('settings')) ?? DEFAULT_SETTINGS
 }
 
@@ -40,6 +40,11 @@ export async function previousSets(exerciseId: string): Promise<SetEntry[] | und
   return last?.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
 }
 
+/** There is at most one. */
+export function activeWorkout(): Promise<Workout | undefined> {
+  return db.workouts.where('status').equals('active').first()
+}
+
 async function prefilled(exerciseId: string, count: number): Promise<SetEntry[]> {
   const { unit } = await readSettings()
   return prefillSets(await previousSets(exerciseId), count, unit)
@@ -48,7 +53,7 @@ async function prefilled(exerciseId: string, count: number): Promise<SetEntry[]>
 export function startWorkout(routineId?: string): Promise<string> {
   // The check for an active workout and the insert share a transaction, so two calls cannot both insert.
   return db.transaction('rw', db.workouts, db.routines, db.settings, async () => {
-    const active = await db.workouts.where('status').equals('active').first()
+    const active = await activeWorkout()
     if (active) return active.id
 
     let routine: Routine | undefined

@@ -29,10 +29,14 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tabbar-height: 64px;
   --tabbar-total: calc(var(--tabbar-height) + var(--safe-bottom));
+  --rest-height: 72px;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   line-height: 1.4;
+
+  /* Keeps a focused control clear of the tab bar and the rest timer. */
+  scroll-padding-bottom: calc(var(--tabbar-total) + var(--rest-height) + var(--space-4));
 }
 
 *,
@@ -366,6 +370,181 @@ textarea {
   flex-direction: column;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
+}
+
+/* Logging a workout */
+
+.exercise-card {
+  padding-inline: var(--space-3);
+}
+
+.set-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(52px, 26%);
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.set-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.set-number {
+  display: grid;
+  place-items: center;
+  height: 56px;
+  color: var(--muted);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.set-row-done .set-number {
+  color: var(--accent);
+}
+
+.set-remove {
+  height: 56px;
+  color: var(--muted);
+}
+
+.set-steppers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stepper {
+  display: flex;
+}
+
+.stepper > .btn {
+  flex: none;
+  min-height: 56px;
+}
+
+.stepper > .btn:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.stepper > .btn:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.stepper-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.stepper .input {
+  height: 100%;
+  padding: 0 0 16px;
+  border-color: var(--border);
+  border-width: 1px 0;
+  border-radius: 0;
+  font-size: clamp(1.375rem, 7.4vw, 2rem);
+  font-weight: 700;
+  text-align: center;
+}
+
+.stepper-caption {
+  position: absolute;
+  inset: auto 0 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+
+.set-done {
+  flex-direction: column;
+  gap: 0;
+  margin-left: var(--space-1);
+  padding: 0;
+}
+
+.set-done:not(.btn-primary) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.set-done svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Too narrow for Done beside the steppers without cutting off the numbers. */
+@media (max-width: 374px) {
+  .set-row {
+    grid-template-columns: 48px minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+
+  .set-done {
+    flex-direction: row;
+    grid-column: 1 / -1;
+    gap: var(--space-2);
+    margin-left: 0;
+  }
+}
+
+.save-error {
+  position: sticky;
+  z-index: 5;
+  top: env(safe-area-inset-top, 0px);
+  padding-block: var(--space-2);
+  background: var(--bg);
+}
+
+/* Rest timer, fixed above the tab bar */
+
+.screen-resting {
+  padding-bottom: calc(var(--tabbar-total) + var(--rest-height) + var(--space-6));
+}
+
+.rest-timer {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 var(--tabbar-total) 0;
+  height: var(--rest-height);
+  padding: 0 calc(var(--space-4) + env(safe-area-inset-right, 0px)) 0
+    calc(var(--space-4) + env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--accent);
+  background: var(--surface-2);
+}
+
+.rest-timer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 528px;
+  height: 100%;
+  margin: 0 auto;
+}
+
+.rest-timer .btn {
+  flex: none;
+  padding-inline: var(--space-2);
+  border-color: var(--border-strong);
+  white-space: nowrap;
+}
+
+.rest-over {
+  flex: 1;
+  color: var(--accent);
+  font-size: 1.25rem;
+  font-weight: 700;
 }
 
 /* Bottom tab bar */

@@ -15,6 +15,16 @@ export function prefillSets(previous: SetEntry[] | undefined, count: number, uni
   })
 }
 
+/** "135 × 8, 8, 7", or "135 × 8, 145 × 5" when weights differ, or "8, 8, 7" when there is no weight. */
+export function summarizeSets(sets: SetEntry[], unit: Unit): string {
+  const weights = sets.map(s => convert(s.weight, s.unit, unit))
+  if (weights.some(weight => weight !== weights[0])) {
+    return sets.map((s, i) => `${weights[i]} × ${s.reps}`).join(', ')
+  }
+  const reps = sets.map(s => s.reps).join(', ')
+  return weights[0] > 0 ? `${weights[0]} × ${reps}` : reps
+}
+
 export function finishWorkout(w: Workout, now: number): Workout | null {
   const exercises = w.exercises
     .map(e => ({ ...e, sets: e.sets.filter(s => s.done) }))
