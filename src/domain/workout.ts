@@ -1,7 +1,21 @@
-import type { SetEntry, Unit, Workout } from '../types'
+import type { SetEntry, Unit, Workout, WorkoutExercise } from '../types'
 import { convert } from './units'
 
 const DEFAULT_REPS = 8
+export const NOTE_MAX = 200
+
+/** The note as it is stored; '' when it is blank. */
+export const cleanNote = (note: string) => note.trim().slice(0, NOTE_MAX).trimEnd()
+
+/** The different notes, such as "wide grip, paused"; '' when there are none. */
+export const joinNotes = (exercises: WorkoutExercise[]) =>
+  [...new Set(exercises.flatMap(e => e.note || []))].join(', ')
+
+export function countSets(exercises: WorkoutExercise[]): { done: number; notDone: number } {
+  const sets = exercises.flatMap(e => e.sets)
+  const done = sets.filter(s => s.done).length
+  return { done, notDone: sets.length - done }
+}
 
 export function prefillSets(previous: SetEntry[] | undefined, count: number, unit: Unit): SetEntry[] {
   return Array.from({ length: count }, (_, i) => {

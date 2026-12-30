@@ -1,58 +1,29 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { unlockBeep } from '../components/beep'
+import { DOUBLE_TAP_MS } from '../components/doubleTap'
+import ExerciseCard, { type Actions } from '../components/ExerciseCard'
 import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
-import Stepper from '../components/Stepper'
+import { saveTyping } from '../components/saveTyping'
 import { db } from '../data/db'
 import {
   activeWorkout,
   addExercise,
-  addSet,
   deleteWorkout,
   finish,
-  previousSets,
   readSettings,
-  removeExercise,
-  removeSet,
+  setNote,
   setRest,
+  swapExercise,
   updateSet,
 } from '../data/store'
-import { useSaved } from '../components/useSaved'
 import { exerciseLabels, plural } from '../domain/labels'
-import { convert } from '../domain/units'
-import { summarizeSets } from '../domain/workout'
+import { countSets } from '../domain/workout'
 import { navigate } from '../router'
-import type { SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout, Unit, WorkoutExercise } from '../types'
+import type { Settings, StoredWorkout } from '../types'
 import WorkoutHome from './WorkoutHome'
-
-const WEIGHT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 }
-const REPS_STEP = 1
-
-// The second tap of a double tap comes within this time.
-const DOUBLE_TAP_MS = 500
-
-/** What the rows need to change the workout. The functions return false when nothing was saved. */
-interface Actions {
-  /** The key names what is changed, so that a failure is forgotten only when the same change succeeds. */
-  save: (key: string, change: () => Promise<void>) => Promise<boolean>
-  editSet: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
-  toggleDone: (setId: string, done: boolean) => Promise<boolean>
-  /** Like save, but ignores the second tap of a double tap, which can land on what moved into the gap. */
-  remove: (key: string, change: () => Promise<void>) => void
-}
-
-/** Saves a number that is still being typed: leaving the field saves it, and not every tap leaves the field. */
-function saveTyping() {
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-}
-
-function countSets(exercises: WorkoutExercise[]) {
-  const sets = exercises.flatMap((e) => e.sets)
-  const done = sets.filter((s) => s.done).length
-  return { done, notDone: sets.length - done }
-}
 
 export default function ActiveWorkout() {
   const data = useLiveQuery(async () => ({
@@ -89,7 +60,7 @@ function Logger({
   names: Map<string, string>
   onLeaving: (leaving: boolean) => void
 }) {
-  const [picking, setPicking] = useState(false)
+  const [picking, setPicking] = useState<'add' | { swap: string; label: string }>()
   const [asking, setAsking] = useState<'finish' | 'discard'>()
   const [failed, setFailed] = useState<string[]>([])
   const labels = exerciseLabels(
@@ -100,7 +71,7 @@ function Logger({
 
   // Changes are saved one at a time in the order of the taps. Settles when the latest one is saved.
   const saved = useRef(Promise.resolve(true))
-  // Failed changes of a weight or reps that no Done or Finish has been held back for yet.
+  // Failed changes of a weight, reps or note that no Done or Finish has been held back for yet.
   const failedEdits = useRef(new Set<string>())
   const lastRemoval = useRef(-Infinity)
 
@@ -119,14 +90,18 @@ function Logger({
     return saved.current
   }
 
-  const editSet: Actions['editSet'] = (setId, patch) => {
-    const key = `${setId} ${Object.keys(patch)}`
+  function saveEdit(key: string, change: () => Promise<void>) {
     return save(key, async () => {
       failedEdits.current.add(key)
-      await updateSet(workout.id, setId, patch)
+      await change()
       failedEdits.current.delete(key)
     })
   }
+
+  const editSet: Actions['editSet'] = (setId, patch) =>
+    saveEdit(`${setId} ${Object.keys(patch)}`, () => updateSet(workout.id, setId, patch))
+
+  const editNote: Actions['editNote'] = (id, note) => saveEdit(`${id} note`, () => setNote(workout.id, id, note))
 
   /**
    * True if an edit has failed, of one set or of any. Asking clears it: the action is held back once, and with
@@ -153,9 +128,10 @@ function Logger({
   }
 
   const remove: Actions['remove'] = (key, change) => {
-    const sinceLast = performance.now() - lastRemoval.current
-    lastRemoval.current = performance.now()
-    if (sinceLast > DOUBLE_TAP_MS) save(key, change)
+    const now = performance.now()
+    if (now - lastRemoval.current <= DOUBLE_TAP_MS) return
+    lastRemoval.current = now
+    save(key, change)
   }
 
   function leave(path: string, change: () => Promise<unknown>) {
@@ -180,6 +156,21 @@ function Logger({
     saveTyping()
     await saved.current
     return !takeFailedEdit()
+  }
+
+  // Not opened after a failed edit, because the picker would cover the message.
+  async function openSwap(id: string, label: string) {
+    if (await typingSaved()) setPicking({ swap: id, label })
+  }
+
+  function pick(exerciseId: string) {
+    setPicking(undefined)
+    if (typeof picking === 'object') {
+      const { swap } = picking
+      save(`swap ${swap}`, () => swapExercise(workout.id, swap, exerciseId))
+    } else {
+      save('add exercise', () => addExercise(workout.id, exerciseId))
+    }
   }
 
   async function tapFinish() {
@@ -209,10 +200,11 @@ function Logger({
           exercise={exercise}
           label={labels[i]}
           settings={settings}
-          actions={{ save, editSet, toggleDone, remove }}
+          actions={{ save, editSet, editNote, toggleDone, remove }}
+          onSwap={() => openSwap(exercise.id, labels[i])}
         />
       ))}
-      <button type="button" className="btn btn-block" onClick={() => setPicking(true)}>
+      <button type="button" className="btn btn-block" onClick={() => setPicking('add')}>
         Add exercise
       </button>
 
@@ -261,161 +253,11 @@ function Logger({
 
       {picking && (
         <ExercisePicker
-          onPick={(exerciseId) => {
-            setPicking(false)
-            save('add exercise', () => addExercise(workout.id, exerciseId))
-          }}
-          onClose={() => setPicking(false)}
+          title={picking === 'add' ? undefined : `Swap ${picking.label}`}
+          onPick={pick}
+          onClose={() => setPicking(undefined)}
         />
       )}
     </>
-  )
-}
-
-function ExerciseCard({
-  workoutId,
-  exercise,
-  label,
-  settings,
-  actions,
-}: {
-  workoutId: string
-  exercise: StoredExercise
-  label: string
-  settings: Settings
-  actions: Actions
-}) {
-  const { id, exerciseId, sets } = exercise
-  const { unit } = settings
-  // Read once, not live: history cannot change during a workout, and searching it on every tap would be slow.
-  const [previous, setPrevious] = useState<SetEntry[]>()
-  const [confirming, setConfirming] = useState(false)
-  const { done } = countSets([exercise])
-
-  useEffect(() => {
-    previousSets(exerciseId).then(setPrevious)
-  }, [exerciseId])
-
-  const removeThis = () => removeExercise(workoutId, id)
-
-  return (
-    <section className="card exercise-card" aria-label={label}>
-      <div>
-        <h2 className="card-title">{label}</h2>
-        {previous && previous.length > 0 && <p className="muted">last: {summarizeSets(previous, unit)}</p>}
-      </div>
-      {sets.map((set, i) => (
-        <SetRow
-          key={set.id}
-          number={i + 1}
-          label={`${label} set ${i + 1}`}
-          set={set}
-          unit={unit}
-          onChange={(patch) => actions.editSet(set.id, patch)}
-          onToggle={(done) => actions.toggleDone(set.id, done)}
-          onRemove={() => {
-            saveTyping()
-            actions.remove(`remove ${set.id}`, () => removeSet(workoutId, set.id))
-          }}
-        />
-      ))}
-      {confirming ? (
-        <Question
-          text={`Remove ${label} and its ${plural(done, 'done set', 'done sets')}?`}
-          confirm="Yes, remove"
-          cancel="Keep exercise"
-          danger
-          onConfirm={() => {
-            setConfirming(false)
-            actions.save(`remove ${id}`, removeThis)
-          }}
-          onCancel={() => setConfirming(false)}
-        />
-      ) : (
-        <div className="actions">
-          <button
-            type="button"
-            className="btn"
-            aria-label={`Add set to ${label}`}
-            onClick={() => {
-              saveTyping()
-              actions.save(`add set ${id}`, () => addSet(workoutId, id))
-            }}
-          >
-            Add set
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            aria-label={`Remove ${label}`}
-            onClick={() => (done > 0 ? setConfirming(true) : actions.remove(`remove ${id}`, removeThis))}
-          >
-            Remove
-          </button>
-        </div>
-      )}
-    </section>
-  )
-}
-
-function SetRow({
-  number,
-  label,
-  set,
-  unit,
-  onChange,
-  onToggle,
-  onRemove,
-}: {
-  number: number
-  label: string
-  set: StoredSet
-  unit: Unit
-  onChange: (patch: Partial<SetEntry>) => Promise<boolean>
-  onToggle: (done: boolean) => Promise<boolean>
-  onRemove: () => void
-}) {
-  const [done, setDone] = useSaved(set.done, onToggle)
-
-  return (
-    <div className={done ? 'set-row set-row-done' : 'set-row'} role="group" aria-label={label}>
-      <div className="set-side">
-        <span className="set-number" aria-hidden="true">
-          {number}
-        </span>
-        <button type="button" className="btn btn-icon btn-ghost set-remove" aria-label={`Remove ${label}`} onClick={onRemove}>
-          ×
-        </button>
-      </div>
-      <div className="set-steppers">
-        <Stepper
-          label={`weight, ${label}`}
-          caption={unit}
-          value={convert(set.weight, set.unit, unit)}
-          step={WEIGHT_STEP[unit]}
-          onChange={(weight) => onChange({ weight, unit })}
-        />
-        <Stepper
-          label={`reps, ${label}`}
-          caption="reps"
-          value={set.reps}
-          step={REPS_STEP}
-          whole
-          onChange={(reps) => onChange({ reps })}
-        />
-      </div>
-      <button
-        type="button"
-        className={done ? 'btn btn-primary set-done' : 'btn set-done'}
-        aria-label={`Done, ${label}`}
-        aria-pressed={done}
-        onClick={() => setDone(!done)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
-        Done
-      </button>
-    </div>
   )
 }

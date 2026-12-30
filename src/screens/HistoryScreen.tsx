@@ -26,7 +26,7 @@ export default function HistoryScreen() {
                 <span className="list-title">{w.name}</span>
                 <span className="muted">{dateLabel(w.startedAt)}</span>
                 <span className="muted">
-                  {durationLabel((w.finishedAt ?? w.startedAt) - w.startedAt)} ·{' '}
+                  {w.finishedAt !== undefined && `${durationLabel(w.finishedAt - w.startedAt)} · `}
                   {plural(w.exercises.flatMap((e) => e.sets).length, 'set', 'sets')}
                 </span>
               </a>

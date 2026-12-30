@@ -4,6 +4,7 @@ import { db } from '../data/db'
 import { MUSCLE_GROUPS } from '../data/starterExercises'
 import { createExercise } from '../data/store'
 import type { Exercise } from '../types'
+import { ignoreDoubleTap } from './doubleTap'
 
 function byMuscle(exercises: Exercise[]): [muscle: string, exercises: Exercise[]][] {
   const sorted = [...exercises].sort((a, b) => a.name.localeCompare(b.name))
@@ -54,7 +55,14 @@ export function ExerciseBrowser({ onPick }: { onPick?: (exerciseId: string) => v
             {group.map((e) => (
               <li key={e.id}>
                 {onPick ? (
-                  <button type="button" className="list-item" onClick={() => onPick(e.id)}>
+                  <button
+                    type="button"
+                    className="list-item"
+                    onClick={(event) => {
+                      ignoreDoubleTap(event)
+                      onPick(e.id)
+                    }}
+                  >
                     {e.name}
                   </button>
                 ) : (
@@ -135,31 +143,40 @@ function NewExerciseForm({
 
 /** A full-screen list to choose one exercise. The caller unmounts it from onPick and onClose. */
 export default function ExercisePicker({
+  title = 'Add exercise',
   onPick,
   onClose,
 }: {
+  title?: string
   onPick: (exerciseId: string) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const picked = useRef(false)
 
   useEffect(() => {
     // StrictMode runs effects twice, and showModal throws on an open non-modal dialog.
     if (!dialog.current!.open) dialog.current!.showModal()
   }, [])
 
+  function pickOnce(exerciseId: string) {
+    if (picked.current) return
+    picked.current = true
+    onPick(exerciseId)
+  }
+
   return (
     <dialog ref={dialog} className="sheet" aria-labelledby="picker-title" onClose={onClose}>
       <div className="sheet-header">
         <h2 id="picker-title" className="sheet-title">
-          Add exercise
+          {title}
         </h2>
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Close
         </button>
       </div>
       <div className="sheet-body">
-        <ExerciseBrowser onPick={onPick} />
+        <ExerciseBrowser onPick={pickOnce} />
       </div>
     </dialog>
   )

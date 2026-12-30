@@ -1,5 +1,5 @@
 import type { Routine, SetEntry, Settings, StoredSet, StoredWorkout } from '../types'
-import { finishWorkout, prefillSets } from '../domain/workout'
+import { cleanNote, countSets, finishWorkout, joinNotes, prefillSets } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
 
@@ -30,14 +30,20 @@ export function saveSettings(patch: Partial<Settings>): Promise<void> {
   })
 }
 
-/** The exercise's sets in the latest finished workout that has it. */
-export async function previousSets(exerciseId: string): Promise<SetEntry[] | undefined> {
+/** The exercise's sets and different notes in the latest finished workout that has it. */
+export async function lastTime(exerciseId: string): Promise<{ sets: SetEntry[]; notes: string } | undefined> {
   const last = await db.workouts
     .orderBy('startedAt')
     .reverse()
     .filter((w) => w.status === 'finished' && w.exercises.some((e) => e.exerciseId === exerciseId))
     .first()
-  return last?.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
+  if (!last) return undefined
+  const exercises = last.exercises.filter((e) => e.exerciseId === exerciseId)
+  return { sets: exercises.flatMap((e) => e.sets), notes: joinNotes(exercises) }
+}
+
+export async function previousSets(exerciseId: string): Promise<SetEntry[] | undefined> {
+  return (await lastTime(exerciseId))?.sets
 }
 
 /** There is at most one. */
@@ -63,8 +69,13 @@ export function startWorkout(routineId?: string): Promise<string> {
     }
 
     const exercises = []
-    for (const { exerciseId, targetSets } of routine?.items ?? []) {
-      exercises.push({ id: newId(), exerciseId, sets: await prefilled(exerciseId, targetSets) })
+    for (const { exerciseId, targetSets, note } of routine?.items ?? []) {
+      exercises.push({
+        id: newId(),
+        exerciseId,
+        ...(note && { note }),
+        sets: await prefilled(exerciseId, targetSets),
+      })
     }
 
     const workout: StoredWorkout = {
@@ -92,6 +103,33 @@ function editActive(workoutId: string, edit: (w: StoredWorkout) => void | Promis
 export function addExercise(workoutId: string, exerciseId: string): Promise<void> {
   return editActive(workoutId, async (w) => {
     w.exercises.push({ id: newId(), exerciseId, sets: await prefilled(exerciseId, DEFAULT_SET_COUNT) })
+  })
+}
+
+/**
+ * Puts another exercise in place of one in the workout, with as many sets as were left to do. Sets already done
+ * stay with the old exercise, and the new one comes right after it. The routine is not touched.
+ */
+export function swapExercise(workoutId: string, workoutExerciseId: string, exerciseId: string): Promise<void> {
+  return editActive(workoutId, async (w) => {
+    const index = w.exercises.findIndex((e) => e.id === workoutExerciseId)
+    const old = w.exercises[index]
+    if (!old || old.exerciseId === exerciseId) return
+    const { done, notDone } = countSets([old])
+    const next = { id: newId(), exerciseId, sets: await prefilled(exerciseId, Math.max(notDone, 1)) }
+    const kept = done > 0 ? [{ ...old, sets: old.sets.filter((s) => s.done) }] : []
+    w.exercises.splice(index, 1, ...kept, next)
+  })
+}
+
+/** Blank removes the note. */
+export function setNote(workoutId: string, workoutExerciseId: string, note: string): Promise<void> {
+  return editActive(workoutId, (w) => {
+    const exercise = w.exercises.find((e) => e.id === workoutExerciseId)
+    if (!exercise) return
+    const cleaned = cleanNote(note)
+    if (cleaned) exercise.note = cleaned
+    else delete exercise.note
   })
 }
 

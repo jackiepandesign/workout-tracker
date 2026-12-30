@@ -15,8 +15,10 @@ import {
   removeSet,
   saveRoutine,
   saveSettings,
+  setNote,
   setRest,
   startWorkout,
+  swapExercise,
   updateSet,
 } from './store'
 
@@ -302,6 +304,127 @@ describe('exercises and settings', () => {
     await saveSettings({ restSeconds: 120 })
 
     expect(await db.settings.get('settings')).toEqual({ id: 'settings', unit: 'lb', restSeconds: 120 })
+  })
+})
+
+describe('notes', () => {
+  const pushDay = {
+    id: 'push',
+    name: 'Push day',
+    items: [
+      { exerciseId: 'bench-press', targetSets: 2, note: 'wide grip' },
+      { exerciseId: 'dip', targetSets: 1 },
+    ],
+  }
+
+  it('are copied from the routine, which stays as it was when they change', async () => {
+    await saveRoutine(pushDay)
+    const id = await startWorkout('push')
+    const [bench, dip] = (await workout(id)).exercises
+    expect(bench.note).toBe('wide grip')
+    expect(dip).not.toHaveProperty('note')
+
+    await setNote(id, bench.id, 'close grip')
+    expect((await workout(id)).exercises[0].note).toBe('close grip')
+    expect(await db.routines.get('push')).toEqual(pushDay)
+  })
+
+  it('are trimmed, cut at 200 characters and removed when blank', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    const bench = await exerciseId(id, 0)
+
+    await setNote(id, bench, '  wide grip\n')
+    expect((await workout(id)).exercises[0].note).toBe('wide grip')
+    await setNote(id, bench, 'x'.repeat(201))
+    expect((await workout(id)).exercises[0].note).toBe('x'.repeat(200))
+    await setNote(id, bench, '  ')
+    expect((await workout(id)).exercises[0]).not.toHaveProperty('note')
+  })
+
+  it('stay with the exercise when the workout is finished', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await setNote(id, await exerciseId(id, 0), 'wide grip')
+    await updateSet(id, await setId(id, 0, 0), { done: true })
+    await finish(id)
+    expect((await workout(id)).exercises[0].note).toBe('wide grip')
+  })
+})
+
+describe('swapping an exercise', () => {
+  const routine = {
+    id: 'pull',
+    name: 'Pull day',
+    items: [
+      { exerciseId: 'deadlift', targetSets: 3, note: 'straps' },
+      { exerciseId: 'pull-up', targetSets: 2 },
+    ],
+  }
+
+  /** A workout from the routine, with this many sets of its first exercise done. */
+  async function start(doneSets: number) {
+    await logBench(135, 6)
+    await saveRoutine(routine)
+    const id = await startWorkout('pull')
+    for (let i = 0; i < doneSets; i++) await updateSet(id, await setId(id, 0, i), { weight: 225, reps: 5, done: true })
+    return id
+  }
+
+  const contents = async (id: string) =>
+    (await workout(id)).exercises.map((e) => ({ exerciseId: e.exerciseId, note: e.note, sets: e.sets.map(plain) }))
+  const lb = (weight: number, reps: number, done = false): SetEntry => ({ weight, unit: 'lb', reps, done })
+  const pullUps = { exerciseId: 'pull-up', note: undefined, sets: [lb(0, 8), lb(0, 8)] }
+  const bench = (count: number) => ({
+    exerciseId: 'bench-press',
+    note: undefined,
+    sets: Array<SetEntry>(count).fill(lb(135, 6)),
+  })
+  const deadlift = (count: number) => ({
+    exerciseId: 'deadlift',
+    note: 'straps',
+    sets: Array<SetEntry>(count).fill(lb(225, 5, true)),
+  })
+
+  afterEach(async () => {
+    expect(await db.routines.get('pull')).toEqual(routine)
+    const all = (await db.workouts.toArray()).flatMap((w) => w.exercises.flatMap((e) => [e.id, ...e.sets.map((s) => s.id)]))
+    expect(all.every(Boolean)).toBe(true)
+    expect(new Set(all).size).toBe(all.length)
+  })
+
+  it('replaces it in place, with as many sets, when none is done', async () => {
+    const id = await start(0)
+    await swapExercise(id, await exerciseId(id, 0), 'bench-press')
+    expect(await contents(id)).toEqual([bench(3), pullUps])
+    expect((await workout(id)).exercises[0]).not.toHaveProperty('note')
+  })
+
+  it('keeps the done sets and puts the new exercise after them with the rest', async () => {
+    const id = await start(1)
+    await swapExercise(id, await exerciseId(id, 0), 'bench-press')
+    expect(await contents(id)).toEqual([deadlift(1), bench(2), pullUps])
+  })
+
+  it('adds the new exercise with one set when all are done', async () => {
+    const id = await start(3)
+    await swapExercise(id, await exerciseId(id, 0), 'bench-press')
+    expect(await contents(id)).toEqual([deadlift(3), bench(1), pullUps])
+  })
+
+  it('gives the new exercise a set when the old one has none', async () => {
+    const id = await start(0)
+    for (let i = 0; i < 3; i++) await removeSet(id, await setId(id, 0, 0))
+    await swapExercise(id, await exerciseId(id, 0), 'bench-press')
+    expect(await contents(id)).toEqual([bench(1), pullUps])
+  })
+
+  it('changes nothing for the same exercise or one that is gone', async () => {
+    const id = await start(1)
+    const before = await workout(id)
+    await swapExercise(id, await exerciseId(id, 0), 'deadlift')
+    await swapExercise(id, 'gone', 'bench-press')
+    expect(await workout(id)).toEqual(before)
   })
 })
 

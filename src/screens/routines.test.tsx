@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { db } from '../data/db'
@@ -180,6 +180,35 @@ describe('routines', () => {
 
     await vi.waitFor(async () =>
       expect((await db.routines.get('push'))!.items.map((i) => i.exerciseId)).toEqual(['dip', 'bench-press']),
+    )
+  })
+
+  it('adds, edits and clears a note without leaving the field first', async () => {
+    await saveRoutine(pushDay)
+    for (const [text, item] of [
+      ['  wide grip ', { ...pushDay.items[0], note: 'wide grip' }],
+      ['close grip', { ...pushDay.items[0], note: 'close grip' }],
+      [' ', pushDay.items[0]],
+    ] as const) {
+      const user = await open('/routine/push')
+      const save = await button('Save routine')
+      await screen.findByRole('region', { name: 'Bench press' })
+      const add = screen.queryByRole('button', { name: 'Add note to Bench press' })
+      if (add) await user.click(add)
+      fireEvent.change(screen.getByRole('textbox', { name: 'Note for Bench press' }), { target: { value: text } })
+      fireEvent.click(save)
+      await vi.waitFor(async () => expect((await db.routines.get('push'))!.items).toStrictEqual([item]))
+      cleanup()
+    }
+  })
+
+  it('keeps a note with its exercise when it moves', async () => {
+    await saveRoutine({ ...pushDay, items: [{ ...pushDay.items[0], note: 'wide grip' }, { exerciseId: 'dip', targetSets: 3 }] })
+    const user = await open('/routine/push')
+    await user.click(await button('Move Bench press down'))
+    await user.click(await button('Save routine'))
+    await vi.waitFor(async () =>
+      expect((await db.routines.get('push'))!.items.map((i) => i.note)).toEqual([undefined, 'wide grip']),
     )
   })
 

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { parseAmount, step as stepBy } from '../domain/units'
+import { useOnLeave } from './useOnLeave'
 import { useSaved } from './useSaved'
 
 /** A number with − and + buttons that can also be typed. The label completes "Increase …". */
@@ -36,12 +37,7 @@ export default function Stepper({
     if (next !== current) change(next)
   }
 
-  // Leaving the screen, unlike leaving the field, reports no blur. So save what was typed on unmount too.
-  const leave = useRef(() => {})
-  useEffect(() => {
-    leave.current = () => commit(entered())
-  })
-  useEffect(() => () => leave.current(), [])
+  useOnLeave(() => commit(entered()))
 
   return (
     <div className="stepper">

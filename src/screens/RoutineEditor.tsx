@@ -1,9 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type FormEvent } from 'react'
 import ExercisePicker from '../components/ExercisePicker'
+import { NoteField } from '../components/NoteField'
 import { db } from '../data/db'
 import { deleteRoutine, newId, saveRoutine } from '../data/store'
 import { exerciseLabels } from '../domain/labels'
+import { cleanNote } from '../domain/workout'
 import { navigate } from '../router'
 import type { Routine } from '../types'
 
@@ -61,6 +63,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
     change(items.map((item, i) => (i === index ? { ...item, targetSets } : item)))
   }
 
+  function setNote(index: number, note: string) {
+    change(items.map((item, i) => (i === index ? { ...item, note } : item)))
+  }
+
   function move(index: number, by: -1 | 1) {
     const next = [...items]
     ;[next[index], next[index + by]] = [next[index + by], next[index]]
@@ -79,7 +85,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
     await saveRoutine({
       id: routineId,
       name: name.trim(),
-      items: items.map(({ exerciseId, targetSets }) => ({ exerciseId, targetSets })),
+      items: items.map(({ exerciseId, targetSets, note = '' }) => {
+        const cleaned = cleanNote(note)
+        return { exerciseId, targetSets, ...(cleaned && { note: cleaned }) }
+      }),
     })
     navigate('/workout')
   }
@@ -113,6 +122,7 @@ function RoutineForm({ saved }: { saved?: Routine }) {
         {items.map((item, i) => (
           <section key={item.key} className="card" aria-label={labels[i]}>
             <h2 className="card-title">{labels[i]}</h2>
+            <NoteField exercise={labels[i]} value={item.note ?? ''} onChange={(note) => setNote(i, note)} />
             <div className="row">
               <button
                 type="button"

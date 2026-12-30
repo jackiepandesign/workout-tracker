@@ -9,6 +9,8 @@ export interface SetEntry {
 
 export interface WorkoutExercise {
   exerciseId: string
+  /** Such as the grip or machine. Missing when blank, at most NOTE_MAX characters. */
+  note?: string
   sets: SetEntry[]
 }
 
@@ -46,7 +48,7 @@ export interface Exercise {
 export interface Routine {
   id: string
   name: string
-  items: { exerciseId: string; targetSets: number }[]
+  items: { exerciseId: string; targetSets: number; note?: string }[]
 }
 
 export interface Settings {

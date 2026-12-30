@@ -1,5 +1,6 @@
 import type { SetEntry, Unit, Workout } from '../types'
 import { convert, LB_PER_KG } from './units'
+import { joinNotes } from './workout'
 
 export type Measure = 'weight' | 'reps'
 
@@ -8,17 +9,23 @@ interface Session {
   id: string
   date: number
   sets: SetEntry[]
+  /** The different notes of those sets; '' when there are none. */
+  notes: string
 }
 
 /** The done sets of one exercise in each finished workout that has any, oldest first. */
 export function sessions(workouts: Workout[], exerciseId: string): Session[] {
   return workouts
     .filter(w => w.status === 'finished')
-    .map(w => ({
-      id: w.id,
-      date: w.startedAt,
-      sets: w.exercises.filter(e => e.exerciseId === exerciseId).flatMap(e => e.sets.filter(s => s.done)),
-    }))
+    .map(w => {
+      const exercises = w.exercises.filter(e => e.exerciseId === exerciseId && e.sets.some(s => s.done))
+      return {
+        id: w.id,
+        date: w.startedAt,
+        sets: exercises.flatMap(e => e.sets.filter(s => s.done)),
+        notes: joinNotes(exercises),
+      }
+    })
     .filter(session => session.sets.length > 0)
     .sort((a, b) => a.date - b.date)
 }

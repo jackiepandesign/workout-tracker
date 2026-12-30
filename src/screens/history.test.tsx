@@ -25,7 +25,7 @@ afterEach(() => {
 async function put(
   id: string,
   day: number,
-  exercises: [exerciseId: string, sets: SetEntry[]][],
+  exercises: [exerciseId: string, sets: SetEntry[], note?: string][],
   status: 'active' | 'finished' = 'finished',
 ) {
   const startedAt = START + day * DAY
@@ -35,9 +35,10 @@ async function put(
     status,
     startedAt,
     ...(status === 'finished' && { finishedAt: startedAt + 65 * 60_000 }),
-    exercises: exercises.map(([exerciseId, sets], i) => ({
+    exercises: exercises.map(([exerciseId, sets, note], i) => ({
       id: `${id}-e${i}`,
       exerciseId,
+      ...(note && { note }),
       sets: sets.map((s, j) => ({ ...s, id: `${id}-e${i}s${j}` })),
     })),
   })
@@ -75,6 +76,20 @@ describe('history list', () => {
     expect(rows[1]).toHaveTextContent('1 set')
   })
 
+  it('shows no duration for a workout without a finish time', async () => {
+    await put('a', 0, [['squat', [set(100, 5)]]])
+    await db.workouts.update('a', { finishedAt: undefined })
+    const user = await open('/history')
+
+    const link = await screen.findByRole('link', { name: /workout a/i })
+    expect(link.textContent).toBe(`Workout a${dateLabel(START)}1 set`)
+
+    await user.click(link)
+    expect(await screen.findByText('100 lb × 5')).toBeVisible()
+    expect(screen.getByText((text) => text.startsWith(dateLabel(START)))).toBeVisible()
+    expect(screen.queryByText(/ min|·/)).not.toBeInTheDocument()
+  })
+
   it('says what will appear when there is nothing yet', async () => {
     await open('/history')
     expect(await screen.findByText(/no finished workouts yet/i)).toBeVisible()
@@ -102,6 +117,21 @@ describe('workout detail', () => {
     expect(screen.getByText('60 kg × 8')).toBeVisible()
     expect(screen.getByText('9 reps')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Bench press' })).toHaveAttribute('href', '#/exercise/bench-press')
+  })
+
+  it('shows each note with its own sets', async () => {
+    await put('a', 0, [
+      ['bench-press', [set(135, 8)], 'wide grip'],
+      ['bench-press', [set(115, 8)], 'close grip'],
+    ])
+    await open('/history/a')
+
+    const first = await screen.findByRole('region', { name: 'Bench press' })
+    expect(first).toHaveTextContent('wide grip')
+    expect(first).toHaveTextContent('135 lb × 8')
+    const second = screen.getByRole('region', { name: 'Bench press (2)' })
+    expect(second).toHaveTextContent('close grip')
+    expect(second).not.toHaveTextContent('wide grip')
   })
 
   it('asks before deleting, then removes the workout and updates the personal best', async () => {
@@ -172,6 +202,20 @@ describe('exercise detail', () => {
       `${dateLabel(START + 2 * DAY)}25 lb × 5, 6`,
       `${dateLabel(START + DAY)}135 lb × 8, 145 lb × 5`,
       `${dateLabel(START)}9, 7 reps`,
+    ])
+  })
+
+  it('shows the distinct notes of a session', async () => {
+    await put('a', 0, [
+      ['dip', [set(25, 5)], 'assisted'],
+      ['dip', [set(25, 6)], 'on rings'],
+      ['dip', [set(25, 7)], 'assisted'],
+      ['dip', [{ ...set(25, 8), done: false }], 'not done'],
+    ])
+    await open('/exercise/dip')
+
+    expect((await sessionRows()).map((r) => r.textContent)).toEqual([
+      `${dateLabel(START)}25 lb × 5, 6, 7assisted, on rings`,
     ])
   })
 

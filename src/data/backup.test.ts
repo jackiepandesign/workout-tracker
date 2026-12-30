@@ -1,7 +1,7 @@
 import { STARTER_EXERCISES } from './starterExercises'
 import { backupFileName, exportBackup, importBackup } from './backup'
 import { db } from './db'
-import { addExercise, ensureSeeded, finish, saveRoutine, saveSettings, setRest, startWorkout, updateSet } from './store'
+import { addExercise, ensureSeeded, finish, saveRoutine, saveSettings, setNote, setRest, startWorkout, updateSet } from './store'
 
 beforeEach(async () => {
   await db.delete()
@@ -61,6 +61,28 @@ describe('import', () => {
     await importBackup(before)
 
     expect(await exportBackup()).toBe(before)
+  })
+
+  it('keeps notes', async () => {
+    await db.routines.put({ id: 'push', name: 'Push', items: [{ exerciseId: 'dip', targetSets: 1, note: 'x'.repeat(200) }] })
+    const id = await startWorkout('push')
+    await setNote(id, (await db.workouts.get(id))!.exercises[0].id, 'wide grip')
+    const before = await exportBackup()
+    await clear()
+    await importBackup(before)
+
+    expect((await db.routines.get('push'))!.items[0].note).toBe('x'.repeat(200))
+    expect((await db.workouts.get(id))!.exercises[0].note).toBe('wide grip')
+  })
+
+  it('restores a finished workout without a finish time', async () => {
+    await fill()
+    const file = JSON.parse(await exportBackup())
+    const workout = file.workouts.find((w: { status: string }) => w.status === 'finished')
+    delete workout.finishedAt
+    await importBackup(JSON.stringify(file))
+
+    expect(await db.workouts.get(workout.id)).toEqual(workout)
   })
 
   it('replaces what was there', async () => {
@@ -162,6 +184,10 @@ describe('rejected files', () => {
     ['zero target sets', (f) => (item(f).targetSets = 0)],
     ['eleven target sets', (f) => (item(f).targetSets = 11)],
     ['half a target set', (f) => (item(f).targetSets = 2.5)],
+    ['a routine note that is not text', (f) => (item(f).note = 5)],
+    ['a routine note that is too long', (f) => (item(f).note = 'x'.repeat(201))],
+    ['a workout note that is not text', (f) => (exercise(f).note = null)],
+    ['a workout note that is too long', (f) => (exercise(f).note = 'x'.repeat(201))],
     ['a workout without a name', (f) => delete finished(f).name],
     ['two workouts with one id', (f) => (active(f).id = finished(f).id)],
     ['an unknown status', (f) => (finished(f).status = 'paused')],

@@ -70,11 +70,12 @@ export default function ExerciseDetail({ id }: { id: string }) {
               Recent sessions
             </h2>
             <ul className="list">
-              {recent.map(({ id: workoutId, date, sets }) => (
+              {recent.map(({ id: workoutId, date, sets, notes }) => (
                 <li key={workoutId}>
                   <a className="list-item list-item-stack" href={`#/history/${workoutId}`}>
                     <span className="muted">{dateLabel(date)}</span>
                     <span className="list-title">{sessionLabel(sets, unit)}</span>
+                    {notes && <span className="muted note">{notes}</span>}
                   </a>
                 </li>
               ))}

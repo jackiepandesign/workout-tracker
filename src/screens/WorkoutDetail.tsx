@@ -62,8 +62,8 @@ export default function WorkoutDetail({ id }: { id: string }) {
       </a>
       <h1 className="page-title">{workout.name}</h1>
       <p className="muted">
-        {dateLabel(workout.startedAt)}, {timeLabel(workout.startedAt)} ·{' '}
-        {durationLabel((workout.finishedAt ?? workout.startedAt) - workout.startedAt)}
+        {dateLabel(workout.startedAt)}, {timeLabel(workout.startedAt)}
+        {workout.finishedAt !== undefined && ` · ${durationLabel(workout.finishedAt - workout.startedAt)}`}
       </p>
       {failed && <SaveError onDismiss={() => setFailed(false)} />}
       {workout.exercises.map((exercise, i) => (
@@ -75,6 +75,7 @@ export default function WorkoutDetail({ id }: { id: string }) {
               labels[i]
             )}
           </h2>
+          {exercise.note && <p className="muted note">{exercise.note}</p>}
           <ol className="set-list">
             {exercise.sets.map((set) => (
               <li key={set.id}>{setLabel(convert(set.weight, set.unit, unit), set.reps, unit)}</li>

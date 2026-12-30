@@ -254,6 +254,18 @@ describe('last time', () => {
     expect(await screen.findByText(text)).toBeVisible()
   })
 
+  it('includes the distinct notes of last time', async () => {
+    await putFinished('older', NOW - 1000, [
+      { ...bench(set(135, 8, true)), note: 'wide grip' },
+      { ...bench(set(135, 7, true)), note: 'wide grip' },
+      { ...bench(set(135, 6, true)), note: 'paused' },
+      bench(set(135, 5, true)),
+    ])
+    await putActive([bench(set(135, 8))])
+    await open()
+    expect(await screen.findByText('last (wide grip, paused): 135 × 8, 7, 6, 5')).toBeVisible()
+  })
+
   it('shows nothing without history', async () => {
     await putActive([bench(set(135, 8))])
     await open()
@@ -434,6 +446,183 @@ describe('exercises', () => {
   })
 })
 
+describe('swapping', () => {
+  const pick = async (name: string) =>
+    within(await screen.findByRole('dialog', { name: 'Swap Bench press' })).findByRole('button', { name })
+  const exerciseIds = async () => (await stored()).exercises.map((e) => e.exerciseId)
+
+  it('puts the picked exercise in place of the old one', async () => {
+    await putActive([bench(set(135, 8), set(135, 8)), { exerciseId: 'deadlift', sets: [set(225, 5)] }])
+    const user = await open()
+    await user.click(await button('Swap Bench press'))
+    await user.click(await pick('Dip'))
+
+    expect(await row('Dip set 2')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Bench press' })).not.toBeInTheDocument()
+    expect(await exerciseIds()).toEqual(['dip', 'deadlift'])
+  })
+
+  it('first saves what was typed and marked done just before', async () => {
+    await putActive([bench(set(135, 8), set(135, 8))])
+    await open()
+    const { weight, done } = await benchRow()
+    const swap = await button('Swap Bench press')
+    fireEvent.click(done)
+    typeWithoutLeaving(weight, '150')
+    fireEvent.click(swap)
+    fireEvent.click(await pick('Dip'))
+
+    await row('Dip set 1')
+    await settle()
+    expect(await storedSets()).toEqual([[set(150, 8, true)], [set(0, 8)]])
+  })
+
+  it('swaps once when the row is tapped twice', async () => {
+    await putActive([bench(set(135, 8, true))])
+    await open()
+    fireEvent.click(await button('Swap Bench press'))
+    const dip = await pick('Dip')
+    act(() => {
+      dip.click()
+      dip.click()
+    })
+    await settle()
+    expect(await exerciseIds()).toEqual(['bench-press', 'dip'])
+  })
+
+  it('ignores the second tap of a double tap on what the picker opened over or uncovered', async () => {
+    await putActive([bench(set(135, 8), set(145, 8))])
+    await open()
+    const place = { clientX: 200, clientY: 300 }
+    fireEvent.click(await button('Swap Bench press'), place)
+    const dip = await pick('Dip')
+    fireEvent.click(dip, place)
+    expect(screen.getByRole('dialog')).toBeVisible()
+
+    await settle()
+    fireEvent.click(dip, place)
+    // False means prevented, so that a field there is not focused.
+    expect(fireEvent.mouseDown(await screen.findByRole('textbox', { name: 'Weight, Dip set 1' }), place)).toBe(false)
+    fireEvent.click(await button('Done, Dip set 1'), { clientX: 205, clientY: 302 })
+    await settle()
+    expect(await exerciseIds()).toEqual(['dip'])
+    expect((await storedSet()).done).toBe(false)
+
+    fireEvent.click(await button('Done, Dip set 1'), place)
+    await waitFor(async () => expect((await storedSet()).done).toBe(true))
+  })
+
+  it('does not open the picker over the message that a typed weight was not saved', async () => {
+    await putActive([bench(set(135, 8, true))])
+    await open()
+    typeWithoutLeaving((await benchRow()).weight, '150')
+    failNextSave()
+    fireEvent.click(await button('Swap Bench press'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
+    await settle()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(await button('Swap Bench press'))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+  })
+
+  it('keeps the exercise when the swap could not be saved', async () => {
+    await putActive([bench(set(135, 8))])
+    await open()
+    fireEvent.click(await button('Swap Bench press'))
+    const dip = await pick('Dip')
+    failNextSave()
+    fireEvent.click(dip)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
+    expect(await row('Bench press set 1')).toBeVisible()
+  })
+})
+
+describe('notes', () => {
+  const note = () => screen.findByRole('textbox', { name: 'Note for Bench press' })
+  const storedNote = async () => (await stored()).exercises[0].note
+
+  it('is kept across a reload and shows in history and recent sessions', async () => {
+    await putActive([bench(set(135, 8, true))])
+    const user = await open()
+    expect(screen.queryByRole('textbox', { name: /^Note/ })).not.toBeInTheDocument()
+    await user.click(await button('Add note to Bench press'))
+    expect(await note()).toHaveFocus()
+    await user.keyboard(' wide grip {Enter}')
+    await waitFor(async () => expect(await storedNote()).toBe('wide grip'))
+
+    cleanup()
+    const again = await open()
+    expect(await note()).toHaveValue('wide grip')
+    await again.click(await button('Finish'))
+    await again.click(await screen.findByRole('link', { name: /push day/i }))
+    expect(await screen.findByText('wide grip')).toBeVisible()
+    await again.click(screen.getByRole('link', { name: 'Bench press' }))
+    expect(await screen.findByRole('link', { name: /135 lb × 8.*wide grip/ })).toBeVisible()
+  })
+
+  it('is saved before finishing', async () => {
+    await putActive([bench(set(135, 8, true))])
+    await open()
+    fireEvent.click(await button('Add note to Bench press'))
+    typeWithoutLeaving(await note(), 'wide grip')
+    fireEvent.click(await button('Finish'))
+    await waitFor(async () => expect((await stored()).status).toBe('finished'))
+    expect(await storedNote()).toBe('wide grip')
+  })
+
+  it('is saved on leaving the screen', async () => {
+    await putActive([bench(set(135, 8))])
+    await open()
+    fireEvent.click(await button('Add note to Bench press'))
+    typeWithoutLeaving(await note(), 'wide grip')
+    await act(async () => {
+      window.location.hash = '/workout'
+    })
+    await screen.findByRole('link', { name: 'Resume workout' })
+    await waitFor(async () => expect(await storedNote()).toBe('wide grip'))
+  })
+
+  it('goes back to the button when cleared or left empty', async () => {
+    await putActive([{ ...bench(set(135, 8)), note: 'wide grip' }])
+    const user = await open()
+    await user.clear(await note())
+    expect(await note()).toHaveFocus()
+    await user.tab()
+    expect(await button('Add note to Bench press')).toBeVisible()
+    await waitFor(async () => expect((await stored()).exercises[0]).not.toHaveProperty('note'))
+
+    await user.click(await button('Add note to Bench press'))
+    await user.tab()
+    expect(await button('Add note to Bench press')).toBeVisible()
+  })
+
+  it('holds back Finish once when it was not saved', async () => {
+    await putActive([bench(set(135, 8, true))])
+    await open()
+    fireEvent.click(await button('Add note to Bench press'))
+    typeWithoutLeaving(await note(), 'wide grip')
+    failNextSave()
+    fireEvent.click(await button('Finish'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
+    await settle()
+    expect((await stored()).status).toBe('active')
+  })
+
+  it('is not carried over to the exercise swapped in', async () => {
+    await putActive([{ ...bench(set(135, 8)), note: 'wide grip' }])
+    await open()
+    typeWithoutLeaving(await note(), 'close grip')
+    fireEvent.click(await button('Swap Bench press'))
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Dip' }))
+    expect(await button('Add note to Dip')).toBeVisible()
+    await settle()
+    expect((await stored()).exercises).toHaveLength(1)
+    expect(await storedNote()).toBeUndefined()
+  })
+})
+
 it('shows the workout home screen when no workout is active', async () => {
   await open()
   expect(await button('Start empty workout')).toBeVisible()
@@ -479,6 +668,21 @@ describe('taps that come faster than the screen updates', () => {
     fireEvent.click(await button('Remove Bench press set 1'))
     await settle()
     expect(await storedSets()).toEqual([[set(145, 5, true)]])
+  })
+
+  it('goes on removing sets while × is tapped steadily', async () => {
+    await putActive([bench(set(100, 8), set(110, 8), set(120, 8), set(130, 8))])
+    await open()
+    const clock = performance.now.bind(performance)
+    let later = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + later)
+    // Taps at 0, 350 and 700 ms: the second is too soon after a removal, the third is not.
+    for (const weight of ['100', '110', '110']) {
+      await waitFor(async () => expect((await benchRow()).weight).toHaveValue(weight))
+      fireEvent.click(await button('Remove Bench press set 1'))
+      later += 350
+    }
+    await waitFor(async () => expect(await storedSets()).toEqual([[set(120, 8), set(130, 8)]]))
   })
 
   it('marks the tapped set done right after an exercise above it is removed', async () => {

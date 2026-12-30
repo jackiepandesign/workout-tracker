@@ -374,7 +374,12 @@ textarea {
 }
 
 .sheet-title {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 1.5rem;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .sheet-body {
@@ -494,6 +499,47 @@ textarea {
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.note {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* As tall as an empty field, so that a tap that leaves the field does not move what it lands on. */
+.note-add {
+  align-self: flex-start;
+  margin-block: calc(-1 * var(--space-1));
+  padding-inline: 0;
+}
+
+/* A hidden copy of the text lies under the field and gives it its height. */
+.note-field {
+  display: grid;
+  margin-block: calc(-1 * var(--space-1));
+}
+
+.note-field::after {
+  content: attr(data-text) ' ';
+  visibility: hidden;
+}
+
+.note-field > .input,
+.note-field::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 11px var(--space-3);
+  border: 1px solid var(--border);
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-field > .input {
+  overflow: hidden;
+  resize: none;
 }
 
 /* Too narrow for Done beside the steppers without cutting off the numbers. */
