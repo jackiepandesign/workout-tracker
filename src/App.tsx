@@ -5,8 +5,11 @@ import SaveError from './components/SaveError'
 import { activeWorkout, setRest } from './data/store'
 import { useRoute } from './router'
 import ActiveWorkout from './screens/ActiveWorkout'
+import ExerciseDetail from './screens/ExerciseDetail'
 import ExercisesScreen from './screens/ExercisesScreen'
+import HistoryScreen from './screens/HistoryScreen'
 import RoutineEditor from './screens/RoutineEditor'
+import WorkoutDetail from './screens/WorkoutDetail'
 import WorkoutHome from './screens/WorkoutHome'
 
 type Tab = 'workout' | 'history' | 'exercises' | 'settings'
@@ -81,10 +84,12 @@ function renderScreen(tab: Tab, section: string, id?: string) {
     return <RoutineEditor key={id} id={id === 'new' ? undefined : id} />
   }
   if (section === 'workout' && id === 'active') return <ActiveWorkout />
+  if (section === 'history' && id) return <WorkoutDetail key={id} id={id} />
+  if (section === 'exercise' && id) return <ExerciseDetail key={id} id={id} />
   if (tab === 'workout') return <WorkoutHome />
+  if (tab === 'history') return <HistoryScreen />
   if (tab === 'exercises') return <ExercisesScreen />
 
-  // Placeholder titles until these screens get their own files in src/screens/.
-  const { label } = TABS.find((t) => t.id === tab)!
-  return <h1 className="page-title">{label}</h1>
+  // A placeholder title until settings gets its own file in src/screens/.
+  return <h1 className="page-title">Settings</h1>
 }

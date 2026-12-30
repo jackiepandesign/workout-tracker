@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { unlockBeep } from '../components/beep'
 import ExercisePicker from '../components/ExercisePicker'
+import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import Stepper from '../components/Stepper'
 import { db } from '../data/db'
@@ -19,7 +20,7 @@ import {
   updateSet,
 } from '../data/store'
 import { useSaved } from '../components/useSaved'
-import { exerciseLabels } from '../domain/labels'
+import { exerciseLabels, plural } from '../domain/labels'
 import { convert } from '../domain/units'
 import { summarizeSets } from '../domain/workout'
 import { navigate } from '../router'
@@ -52,8 +53,6 @@ function countSets(exercises: WorkoutExercise[]) {
   const done = sets.filter((s) => s.done).length
   return { done, notDone: sets.length - done }
 }
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 export default function ActiveWorkout() {
   const data = useLiveQuery(async () => ({
@@ -417,37 +416,6 @@ function SetRow({
         </svg>
         Done
       </button>
-    </div>
-  )
-}
-
-/** An in-page confirmation that takes the place of the button that asked for it. */
-function Question({
-  text,
-  confirm,
-  cancel = 'Keep going',
-  danger = false,
-  onConfirm,
-  onCancel,
-}: {
-  text: string
-  confirm: string
-  cancel?: string
-  danger?: boolean
-  onConfirm: () => void
-  onCancel: () => void
-}) {
-  return (
-    <div className="card" role="group" aria-label={text}>
-      <p>{text}</p>
-      <div className="actions">
-        <button type="button" className="btn" autoFocus onClick={onCancel}>
-          {cancel}
-        </button>
-        <button type="button" className={danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={onConfirm}>
-          {confirm}
-        </button>
-      </div>
     </div>
   )
 }

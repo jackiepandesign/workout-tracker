@@ -1,0 +1,212 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../App'
+import ProgressChart from '../components/ProgressChart'
+import { db } from '../data/db'
+import { ensureSeeded, saveSettings } from '../data/store'
+import type { SetEntry, Unit } from '../types'
+
+const DAY = 86_400_000
+const START = new Date(2026, 11, 1, 18, 0).getTime()
+
+const set = (weight: number, reps: number, unit: Unit = 'lb'): SetEntry => ({ weight, unit, reps, done: true })
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  await ensureSeeded()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+async function put(
+  id: string,
+  day: number,
+  exercises: [exerciseId: string, sets: SetEntry[]][],
+  status: 'active' | 'finished' = 'finished',
+) {
+  const startedAt = START + day * DAY
+  await db.workouts.put({
+    id,
+    name: `Workout ${id}`,
+    status,
+    startedAt,
+    ...(status === 'finished' && { finishedAt: startedAt + 65 * 60_000 }),
+    exercises: exercises.map(([exerciseId, sets], i) => ({
+      id: `${id}-e${i}`,
+      exerciseId,
+      sets: sets.map((s, j) => ({ ...s, id: `${id}-e${i}s${j}` })),
+    })),
+  })
+}
+
+/** The Task 2 bench data: 135 × 8, then 145 × 5 and 145 × 6. */
+async function putBench() {
+  await put('a', 0, [['bench-press', [set(135, 8)]]])
+  await put('b', 7, [['bench-press', [set(145, 5), set(145, 6)]]])
+}
+
+async function open(path: string) {
+  window.location.hash = path
+  const user = userEvent.setup()
+  render(<App />)
+  await screen.findByRole('heading', { level: 1 })
+  return user
+}
+
+const best = () => screen.findByRole('region', { name: 'Personal best' })
+const chart = () => screen.queryByRole('img', { name: /per workout/i })
+
+describe('history list', () => {
+  it('lists finished workouts newest first without the active one', async () => {
+    await putBench()
+    await put('now', 9, [['squat', [set(100, 5)]]], 'active')
+    await open('/history')
+
+    const rows = within(await screen.findByRole('list')).getAllByRole('link')
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['#/history/b', '#/history/a'])
+    expect(rows[0]).toHaveTextContent('Workout b')
+    expect(rows[0]).toHaveTextContent(new Date(START + 7 * DAY).getDate().toString())
+    expect(rows[0]).toHaveTextContent('1 h 5 min')
+    expect(rows[0]).toHaveTextContent('2 sets')
+    expect(rows[1]).toHaveTextContent('1 set')
+  })
+
+  it('says what will appear when there is nothing yet', async () => {
+    await open('/history')
+    expect(await screen.findByText(/no finished workouts yet/i)).toBeVisible()
+  })
+
+  it('shows a workout straight after it is finished', async () => {
+    await put('now', 0, [['squat', [set(100, 5)]]], 'active')
+    const user = await open('/workout/active')
+    await user.click(await screen.findByRole('button', { name: 'Finish' }))
+    expect(await screen.findByRole('link', { name: /workout now/i })).toBeVisible()
+  })
+})
+
+describe('workout detail', () => {
+  it('lists each exercise and its sets in the current unit, linking to the exercise', async () => {
+    await put('a', 0, [
+      ['bench-press', [set(145, 6), set(60, 8, 'kg')]],
+      ['pull-up', [set(0, 9)]],
+    ])
+    await saveSettings({ unit: 'kg' })
+    await open('/history/a')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workout a' })).toBeVisible()
+    expect(screen.getByText('66 kg × 6')).toBeVisible()
+    expect(screen.getByText('60 kg × 8')).toBeVisible()
+    expect(screen.getByText('9 reps')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Bench press' })).toHaveAttribute('href', '#/exercise/bench-press')
+  })
+
+  it('asks before deleting, then removes the workout and updates the personal best', async () => {
+    await putBench()
+    const user = await open('/history/b')
+
+    await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
+    await user.click(screen.getByRole('button', { name: 'Keep workout' }))
+    expect(await db.workouts.get('b')).toBeDefined()
+
+    await user.click(screen.getByRole('button', { name: 'Delete workout' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    expect(await screen.findByRole('link', { name: /workout a/i })).toBeVisible()
+    expect(screen.queryByRole('link', { name: /workout b/i })).not.toBeInTheDocument()
+    expect(await db.workouts.get('b')).toBeUndefined()
+
+    window.location.hash = '/exercise/bench-press'
+    expect(await within(await best()).findByText('135 lb × 8')).toBeVisible()
+  })
+
+  it('says when the delete failed and keeps the workout on screen', async () => {
+    await putBench()
+    const user = await open('/history/b')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(db.workouts, 'delete').mockRejectedValueOnce(new Error('full'))
+
+    await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be saved/i)
+    expect(screen.getByRole('heading', { level: 1, name: 'Workout b' })).toBeVisible()
+  })
+
+  it.each(['nothing', 'now'])('says an unknown or unfinished workout (%s) was not found', async (id) => {
+    await put('now', 0, [['squat', [set(100, 5)]]], 'active')
+    await open(`/history/${id}`)
+    expect(await screen.findByText('Workout not found.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Back to history' })).toHaveAttribute('href', '#/history')
+  })
+})
+
+describe('exercise detail', () => {
+  it('opens from the exercises tab and shows the best, its date, a chart and recent sessions', async () => {
+    await putBench()
+    const user = await open('/exercises')
+    await user.click(await screen.findByRole('link', { name: 'Bench press' }))
+
+    const card = await best()
+    expect(within(card).getByText('145 lb × 6')).toBeVisible()
+    expect(card).toHaveTextContent(new Date(START + 7 * DAY).getDate().toString())
+    expect(chart()).toHaveAccessibleName(/2 workouts.*135 lb.*145 lb/i)
+    const rows = within(screen.getByRole('list')).getAllByRole('link')
+    expect(rows.map((r) => r.getAttribute('href'))).toEqual(['#/history/b', '#/history/a'])
+    expect(rows[0]).toHaveTextContent('145 × 5, 6')
+  })
+
+  it('uses reps for pull-ups at zero weight', async () => {
+    await put('a', 0, [['pull-up', [set(0, 9), set(0, 7)]]])
+    await open('/exercise/pull-up')
+    expect(within(await best()).getByText('9 reps')).toBeVisible()
+    expect(chart()).toHaveAccessibleName(/reps.*9 reps/i)
+  })
+
+  it('converts the best to kg', async () => {
+    await putBench()
+    await saveSettings({ unit: 'kg' })
+    await open('/exercise/bench-press')
+    expect(within(await best()).getByText('66 kg × 6')).toBeVisible()
+  })
+
+  it('says there are no workouts yet, without a chart', async () => {
+    await open('/exercise/bench-press')
+    expect(await screen.findByText('No workouts yet')).toBeVisible()
+    expect(chart()).not.toBeInTheDocument()
+  })
+
+  it('says an unknown exercise was not found', async () => {
+    await open('/exercise/nothing')
+    expect(await screen.findByText('Exercise not found.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Back to exercises' })).toHaveAttribute('href', '#/exercises')
+  })
+})
+
+describe('ProgressChart', () => {
+  const points = (values: number[], gaps = values.map((_, i) => i)) =>
+    values.map((value, i) => ({ date: START + gaps[i] * DAY, value }))
+  const draw = (data: { date: number; value: number }[]) =>
+    render(<ProgressChart points={data} measure="weight" unit="lb" />).container
+  const linePoints = (container: HTMLElement) =>
+    container.querySelector('polyline')?.getAttribute('points')?.split(' ').map((p) => p.split(',').map(Number)) ?? []
+
+  it.each([1, 2, 100])('draws %i points and labels the latest', (count) => {
+    const container = draw(points(Array.from({ length: count }, (_, i) => 100 + i)))
+    expect(screen.getByText(`${99 + count} lb`)).toBeVisible()
+    expect(linePoints(container).flat().every(Number.isFinite)).toBe(true)
+    expect(container.innerHTML).not.toContain('NaN')
+  })
+
+  it('places points by date, not evenly', () => {
+    const xs = linePoints(draw(points([1, 2, 3], [0, 1, 10]))).map(([x]) => x)
+    expect(xs).toEqual([0, 10, 100])
+  })
+
+  it('keeps equal values level and inside the plot', () => {
+    const ys = linePoints(draw(points([135, 135, 135]))).map(([, y]) => y)
+    expect(new Set(ys).size).toBe(1)
+    expect(ys[0]).toBeGreaterThan(0)
+    expect(ys[0]).toBeLessThan(100)
+  })
+})

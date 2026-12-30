@@ -13,7 +13,7 @@ function byMuscle(exercises: Exercise[]): [muscle: string, exercises: Exercise[]
     .filter(([, group]) => group.length > 0)
 }
 
-/** Search, the grouped list and adding a new exercise. Rows are buttons only when onPick is given. */
+/** Search, the grouped list and adding a new exercise. Rows pick when onPick is given, else open the exercise. */
 export function ExerciseBrowser({ onPick }: { onPick?: (exerciseId: string) => void }) {
   const exercises = useLiveQuery(() => db.exercises.toArray())
   const [query, setQuery] = useState('')
@@ -58,7 +58,9 @@ export function ExerciseBrowser({ onPick }: { onPick?: (exerciseId: string) => v
                     {e.name}
                   </button>
                 ) : (
-                  <span className="list-item">{e.name}</span>
+                  <a className="list-item" href={`#/exercise/${e.id}`}>
+                    {e.name}
+                  </a>
                 )}
               </li>
             ))}

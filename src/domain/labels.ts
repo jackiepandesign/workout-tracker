@@ -1,3 +1,6 @@
+import type { Unit } from '../types'
+import type { Measure } from './stats'
+
 /** One label per exercise, numbered from its second appearance so that button names stay unique. */
 export function exerciseLabels(exerciseIds: string[], names: Map<string, string>): string[] {
   return exerciseIds.map((id, index) => {
@@ -5,4 +8,29 @@ export function exerciseLabels(exerciseIds: string[], names: Map<string, string>
     const nth = exerciseIds.slice(0, index + 1).filter((other) => other === id).length
     return nth > 1 ? `${name} (${nth})` : name
   })
+}
+
+export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+/** A weight with its unit, or reps alone: "145 lb", "9 reps". */
+export const measureLabel = (value: number, measure: Measure, unit: Unit) =>
+  measure === 'weight' ? `${value} ${unit}` : plural(value, 'rep', 'reps')
+
+/** "145 lb × 6", or "9 reps" without weight. The weight is already in the unit given. */
+export const setLabel = (weight: number, reps: number, unit: Unit) =>
+  weight > 0 ? `${weight} ${unit} × ${reps}` : plural(reps, 'rep', 'reps')
+
+// Dates and times follow the device's locale.
+export const dateLabel = (time: number) =>
+  new Date(time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+
+export const timeLabel = (time: number) =>
+  new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** "45 min" or "1 h 5 min". Never "0 min". */
+export function durationLabel(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  const hours = Math.floor(minutes / 60)
+  if (hours === 0) return `${minutes} min`
+  return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`
 }
