@@ -4,6 +4,7 @@ import App from '../App'
 import ProgressChart from '../components/ProgressChart'
 import { db } from '../data/db'
 import { ensureSeeded, saveSettings } from '../data/store'
+import { dateLabel } from '../domain/labels'
 import type { SetEntry, Unit } from '../types'
 
 const DAY = 86_400_000
@@ -68,7 +69,7 @@ describe('history list', () => {
     const rows = within(await screen.findByRole('list')).getAllByRole('link')
     expect(rows.map((r) => r.getAttribute('href'))).toEqual(['#/history/b', '#/history/a'])
     expect(rows[0]).toHaveTextContent('Workout b')
-    expect(rows[0]).toHaveTextContent(new Date(START + 7 * DAY).getDate().toString())
+    expect(rows[0]).toHaveTextContent(dateLabel(START + 7 * DAY))
     expect(rows[0]).toHaveTextContent('1 h 5 min')
     expect(rows[0]).toHaveTextContent('2 sets')
     expect(rows[1]).toHaveTextContent('1 set')
@@ -149,11 +150,40 @@ describe('exercise detail', () => {
 
     const card = await best()
     expect(within(card).getByText('145 lb × 6')).toBeVisible()
-    expect(card).toHaveTextContent(new Date(START + 7 * DAY).getDate().toString())
+    expect(card).toHaveTextContent(dateLabel(START + 7 * DAY))
     expect(chart()).toHaveAccessibleName(/2 workouts.*135 lb.*145 lb/i)
     const rows = within(screen.getByRole('list')).getAllByRole('link')
     expect(rows.map((r) => r.getAttribute('href'))).toEqual(['#/history/b', '#/history/a'])
-    expect(rows[0]).toHaveTextContent('145 × 5, 6')
+    expect(rows.map((r) => r.textContent)).toEqual([
+      `${dateLabel(START + 7 * DAY)}145 lb × 5, 6`,
+      `${dateLabel(START)}135 lb × 8`,
+    ])
+  })
+
+  const sessionRows = async () => within(await screen.findByRole('list')).getAllByRole('link')
+
+  it('puts the unit after each weight, and reps alone for a session without weight', async () => {
+    await put('a', 0, [['dip', [set(0, 9), set(0, 7)]]])
+    await put('b', 1, [['dip', [set(135, 8), set(145, 5)]]])
+    await put('c', 2, [['dip', [set(25, 5), set(25, 6)]]])
+    await open('/exercise/dip')
+
+    expect((await sessionRows()).map((r) => r.textContent)).toEqual([
+      `${dateLabel(START + 2 * DAY)}25 lb × 5, 6`,
+      `${dateLabel(START + DAY)}135 lb × 8, 145 lb × 5`,
+      `${dateLabel(START)}9, 7 reps`,
+    ])
+  })
+
+  it('shows recent sessions in kg', async () => {
+    await putBench()
+    await saveSettings({ unit: 'kg' })
+    await open('/exercise/bench-press')
+
+    expect((await sessionRows()).map((r) => r.textContent)).toEqual([
+      `${dateLabel(START + 7 * DAY)}66 kg × 5, 6`,
+      `${dateLabel(START)}61 kg × 8`,
+    ])
   })
 
   it('uses reps for pull-ups at zero weight', async () => {
@@ -196,6 +226,8 @@ describe('ProgressChart', () => {
     expect(screen.getByText(`${99 + count} lb`)).toBeVisible()
     expect(linePoints(container).flat().every(Number.isFinite)).toBe(true)
     expect(container.innerHTML).not.toContain('NaN')
+    // Every point has a dot while they are few; after that only the latest.
+    expect(container.querySelectorAll('circle')).toHaveLength(count <= 16 ? count : 1)
   })
 
   it('places points by date, not evenly', () => {

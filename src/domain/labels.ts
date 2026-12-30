@@ -1,5 +1,6 @@
-import type { Unit } from '../types'
+import type { SetEntry, Unit } from '../types'
 import type { Measure } from './stats'
+import { convert } from './units'
 
 /** One label per exercise, numbered from its second appearance so that button names stay unique. */
 export function exerciseLabels(exerciseIds: string[], names: Map<string, string>): string[] {
@@ -19,6 +20,20 @@ export const measureLabel = (value: number, measure: Measure, unit: Unit) =>
 /** "145 lb × 6", or "9 reps" without weight. The weight is already in the unit given. */
 export const setLabel = (weight: number, reps: number, unit: Unit) =>
   weight > 0 ? `${weight} ${unit} × ${reps}` : plural(reps, 'rep', 'reps')
+
+/**
+ * One session in a line, with the unit after each weight: "145 lb × 5, 6", "135 lb × 8, 145 lb × 5" when weights
+ * differ, or "9, 7 reps" without weight.
+ */
+export function sessionLabel(sets: SetEntry[], unit: Unit): string {
+  const weights = sets.map((s) => convert(s.weight, s.unit, unit))
+  if (weights.some((weight) => weight !== weights[0])) {
+    return sets.map((s, i) => setLabel(weights[i], s.reps, unit)).join(', ')
+  }
+  const reps = sets.map((s) => s.reps)
+  if (weights[0] > 0) return `${weights[0]} ${unit} × ${reps.join(', ')}`
+  return reps.length === 1 ? plural(reps[0], 'rep', 'reps') : `${reps.join(', ')} reps`
+}
 
 // Dates and times follow the device's locale.
 export const dateLabel = (time: number) =>

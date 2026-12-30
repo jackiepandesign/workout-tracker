@@ -2,9 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import ProgressChart from '../components/ProgressChart'
 import { db } from '../data/db'
 import { readSettings } from '../data/store'
-import { dateLabel, measureLabel, setLabel } from '../domain/labels'
-import { personalBest, progress } from '../domain/stats'
-import { summarizeSets } from '../domain/workout'
+import { dateLabel, measureLabel, sessionLabel, setLabel } from '../domain/labels'
+import { personalBest, progress, sessions } from '../domain/stats'
 
 const RECENT_COUNT = 10
 
@@ -33,15 +32,7 @@ export default function ExerciseDetail({ id }: { id: string }) {
   const best = personalBest(workouts, id, unit)
   const { measure, points } = progress(workouts, id, unit)
   // Newest first.
-  const recent = workouts
-    .filter((w) => w.status === 'finished')
-    .map((w) => ({
-      workout: w,
-      sets: w.exercises.filter((e) => e.exerciseId === id).flatMap((e) => e.sets.filter((s) => s.done)),
-    }))
-    .filter(({ sets }) => sets.length > 0)
-    .reverse()
-    .slice(0, RECENT_COUNT)
+  const recent = sessions(workouts, id).reverse().slice(0, RECENT_COUNT)
 
   return (
     <>
@@ -79,13 +70,11 @@ export default function ExerciseDetail({ id }: { id: string }) {
               Recent sessions
             </h2>
             <ul className="list">
-              {recent.map(({ workout, sets }) => (
-                <li key={workout.id}>
-                  <a className="list-item list-item-stack" href={`#/history/${workout.id}`}>
-                    <span className="muted">{dateLabel(workout.startedAt)}</span>
-                    <span className="list-title">
-                      {summarizeSets(sets, unit)} {measure === 'weight' ? unit : 'reps'}
-                    </span>
+              {recent.map(({ id: workoutId, date, sets }) => (
+                <li key={workoutId}>
+                  <a className="list-item list-item-stack" href={`#/history/${workoutId}`}>
+                    <span className="muted">{dateLabel(date)}</span>
+                    <span className="list-title">{sessionLabel(sets, unit)}</span>
                   </a>
                 </li>
               ))}

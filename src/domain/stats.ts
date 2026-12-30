@@ -4,15 +4,18 @@ import { convert, LB_PER_KG } from './units'
 export type Measure = 'weight' | 'reps'
 
 interface Session {
+  /** The workout's id. */
+  id: string
   date: number
   sets: SetEntry[]
 }
 
-// The done sets of one exercise in each finished workout, oldest first.
-function sessions(workouts: Workout[], exerciseId: string): Session[] {
+/** The done sets of one exercise in each finished workout that has any, oldest first. */
+export function sessions(workouts: Workout[], exerciseId: string): Session[] {
   return workouts
     .filter(w => w.status === 'finished')
     .map(w => ({
+      id: w.id,
       date: w.startedAt,
       sets: w.exercises.filter(e => e.exerciseId === exerciseId).flatMap(e => e.sets.filter(s => s.done)),
     }))
