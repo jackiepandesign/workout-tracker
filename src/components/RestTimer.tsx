@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react'
+import { clockLabel } from '../domain/labels'
 import { beep } from './beep'
 import { useSaved } from './useSaved'
 
@@ -6,10 +7,6 @@ const TICK_MS = 250
 const ADJUST_MS = 15_000
 // Later than this, the phone was locked or the app in the background when the rest ended.
 const BEEP_WITHIN_MS = 2000
-
-function clock(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
 
 /** Counts down to endsAt. Calls onChange, which returns false on failure, with a new end or with nothing to stop. */
 export default function RestTimer({
@@ -48,7 +45,7 @@ export default function RestTimer({
       <div className="rest-timer-row">
         {running && (
           <span className="num" role="timer" aria-label="Rest left">
-            {clock(secondsLeft)}
+            {clockLabel(secondsLeft)}
           </span>
         )}
         {/* Always present, so that screen readers announce the text when it appears. */}

@@ -1,0 +1,143 @@
+import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
+import { db } from './db'
+import { ensureSeeded, readSettings } from './store'
+
+const APP = 'workout-tracker'
+const VERSION = 1
+
+export interface Backup {
+  app: typeof APP
+  version: typeof VERSION
+  exercises: Exercise[]
+  routines: Routine[]
+  workouts: StoredWorkout[]
+  settings: Settings
+}
+
+// Shown to the user as they are.
+const NOT_OURS = "This file isn't a Workout Tracker backup."
+const NEWER = 'This backup was made by a newer version of the app.'
+const DAMAGED = "This backup file is damaged, so it can't be restored."
+
+export function exportBackup(): Promise<string> {
+  return db.transaction('r', db.tables, async () => {
+    const backup: Backup = {
+      app: APP,
+      version: VERSION,
+      exercises: await db.exercises.toArray(),
+      routines: await db.routines.toArray(),
+      workouts: await db.workouts.toArray(),
+      settings: await readSettings(),
+    }
+    return JSON.stringify(backup)
+  })
+}
+
+/** workout-backup-YYYY-MM-DD.json, by the date on the device. */
+export function backupFileName(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `workout-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`
+}
+
+/** Replaces all data with the file's. A file that cannot be read in full, or a failed write, changes nothing. */
+export async function importBackup(json: string): Promise<void> {
+  const backup = parseBackup(json)
+  await db.transaction('rw', db.tables, async () => {
+    for (const table of db.tables) await table.clear()
+    await db.exercises.bulkAdd(backup.exercises)
+    await db.routines.bulkAdd(backup.routines)
+    await db.workouts.bulkAdd(backup.workouts)
+    await db.settings.add(backup.settings)
+    // Puts back starter exercises that the file lacks.
+    await ensureSeeded()
+  })
+}
+
+/** The contents of a backup file. Throws an Error with a message for the user if anything in it is wrong. */
+export function parseBackup(json: string): Backup {
+  let file: unknown
+  try {
+    file = JSON.parse(json)
+  } catch {
+    throw new Error(NOT_OURS)
+  }
+  if (!isObject(file) || file.app !== APP) throw new Error(NOT_OURS)
+  // Before the other checks, because a newer version may hold things this one would call damaged.
+  if (typeof file.version === 'number' && file.version > VERSION) throw new Error(NEWER)
+  check(file.version === VERSION)
+
+  const exerciseIds = new Set<string>()
+  for (const exercise of list(file.exercises)) {
+    addId(exerciseIds, exercise.id)
+    check(isText(exercise.name) && isText(exercise.muscle) && typeof exercise.custom === 'boolean')
+  }
+  const knownExercise = (id: unknown) => isText(id) && exerciseIds.has(id)
+
+  const routineIds = new Set<string>()
+  for (const routine of list(file.routines)) {
+    addId(routineIds, routine.id)
+    check(isText(routine.name))
+    for (const item of list(routine.items)) {
+      check(knownExercise(item.exerciseId))
+      check(isWhole(item.targetSets) && item.targetSets >= 1 && item.targetSets <= 10)
+    }
+  }
+
+  const workoutIds = new Set<string>()
+  const entryIds = new Set<string>()
+  const setIds = new Set<string>()
+  let active = 0
+  for (const workout of list(file.workouts)) {
+    addId(workoutIds, workout.id)
+    check(isText(workout.name))
+    check(workout.status === 'active' || workout.status === 'finished')
+    if (workout.status === 'active') active++
+    check(isNumber(workout.startedAt))
+    check(workout.finishedAt === undefined || isNumber(workout.finishedAt))
+    check(workout.restEndsAt === undefined || isNumber(workout.restEndsAt))
+    for (const entry of list(workout.exercises)) {
+      addId(entryIds, entry.id)
+      check(knownExercise(entry.exerciseId))
+      for (const set of list(entry.sets)) {
+        addId(setIds, set.id)
+        check(isNumber(set.weight) && set.weight >= 0)
+        check(isUnit(set.unit))
+        check(isWhole(set.reps) && set.reps >= 0)
+        check(typeof set.done === 'boolean')
+      }
+    }
+  }
+  check(active <= 1)
+
+  const { settings } = file
+  check(isObject(settings) && settings.id === 'settings' && isUnit(settings.unit))
+  check(isNumber(settings.restSeconds) && settings.restSeconds > 0)
+
+  // Every field the app reads has been checked above.
+  return file as unknown as Backup
+}
+
+type Fields = Record<string, unknown>
+
+function check(ok: boolean): asserts ok {
+  if (!ok) throw new Error(DAMAGED)
+}
+
+const isObject = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isText = (value: unknown): value is string => typeof value === 'string'
+// Number.isFinite, because JSON.parse turns a huge number such as 1e999 into Infinity.
+const isNumber = (value: unknown): value is number => Number.isFinite(value)
+const isWhole = (value: unknown): value is number => Number.isInteger(value)
+const isUnit = (value: unknown) => value === 'lb' || value === 'kg'
+
+function list(value: unknown): Fields[] {
+  check(Array.isArray(value) && value.every(isObject))
+  return value as Fields[]
+}
+
+/** Records the id, which must be there and not seen before. */
+function addId(seen: Set<string>, id: unknown): void {
+  check(isText(id) && id !== '' && !seen.has(id))
+  seen.add(id)
+}

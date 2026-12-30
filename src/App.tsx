@@ -9,6 +9,7 @@ import ExerciseDetail from './screens/ExerciseDetail'
 import ExercisesScreen from './screens/ExercisesScreen'
 import HistoryScreen from './screens/HistoryScreen'
 import RoutineEditor from './screens/RoutineEditor'
+import SettingsScreen from './screens/SettingsScreen'
 import WorkoutDetail from './screens/WorkoutDetail'
 import WorkoutHome from './screens/WorkoutHome'
 
@@ -89,7 +90,5 @@ function renderScreen(tab: Tab, section: string, id?: string) {
   if (tab === 'workout') return <WorkoutHome />
   if (tab === 'history') return <HistoryScreen />
   if (tab === 'exercises') return <ExercisesScreen />
-
-  // A placeholder title until settings gets its own file in src/screens/.
-  return <h1 className="page-title">Settings</h1>
+  return <SettingsScreen />
 }
