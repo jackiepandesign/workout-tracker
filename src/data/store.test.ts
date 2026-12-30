@@ -71,6 +71,27 @@ describe('seeding', () => {
     })
   })
 
+  it('has timed planks, also for data from before they were added', async () => {
+    await db.exercises.bulkDelete(['plank', 'side-plank'])
+    await ensureSeeded()
+
+    const core = { muscle: 'Core', custom: false, timed: true }
+    expect(await db.exercises.get('plank')).toEqual({ id: 'plank', name: 'Plank', ...core })
+    expect(await db.exercises.get('side-plank')).toEqual({ id: 'side-plank', name: 'Side plank', ...core })
+    expect((await db.exercises.toArray()).filter((e) => e.timed)).toHaveLength(2)
+  })
+
+  it("leaves the user's own exercise alone instead of adding a second one with its name", async () => {
+    await db.exercises.bulkDelete(['plank', 'side-plank'])
+    const mine = { id: 'mine', name: 'PLANK', muscle: 'Legs', custom: true }
+    await db.exercises.add(mine)
+    await ensureSeeded()
+
+    expect(await db.exercises.get('mine')).toEqual(mine)
+    expect(await db.exercises.get('plank')).toBeUndefined()
+    expect(await db.exercises.get('side-plank')).toBeDefined()
+  })
+
   it('has about 40 lifts with unique ids and names in the listed muscle groups', () => {
     expect(STARTER_EXERCISES.length).toBeGreaterThanOrEqual(38)
     expect(new Set(STARTER_EXERCISES.map((e) => e.id)).size).toBe(STARTER_EXERCISES.length)
@@ -425,6 +446,60 @@ describe('swapping an exercise', () => {
     await swapExercise(id, await exerciseId(id, 0), 'deadlift')
     await swapExercise(id, 'gone', 'bench-press')
     expect(await workout(id)).toEqual(before)
+  })
+})
+
+describe('timed exercises', () => {
+  const sets = async (id: string) => (await workout(id)).exercises.map((e) => e.sets.map(({ id: _, ...s }) => s))
+  const hold = (seconds: number, done = false): SetEntry => ({ weight: 0, unit: 'lb', reps: 0, seconds, done })
+  const lift: SetEntry = { weight: 0, unit: 'lb', reps: 8, done: false }
+
+  /** A finished workout with one set of planks. */
+  async function logPlank(seconds: number) {
+    const id = await startWorkout()
+    await addExercise(id, 'plank')
+    await updateSet(id, await setId(id, 0, 0), { seconds, done: true })
+    await finish(id)
+  }
+
+  it('start at 30 seconds, and later at the duration of last time', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'plank')
+    expect(await sets(id)).toEqual([[hold(30), hold(30), hold(30)]])
+    await deleteWorkout(id)
+
+    await logPlank(65)
+    await saveRoutine({ id: 'core', name: 'Core', items: [{ exerciseId: 'plank', targetSets: 2 }] })
+    expect(await sets(await startWorkout('core'))).toEqual([[hold(65), hold(65)]])
+  })
+
+  it('get another set of the same kind, also when none are left', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'plank')
+    await updateSet(id, await setId(id, 0, 2), { seconds: 50, done: true })
+    await addSet(id, await exerciseId(id, 0))
+    expect((await sets(id))[0].slice(2)).toEqual([hold(50, true), hold(50)])
+
+    for (let i = 0; i < 4; i++) await removeSet(id, await setId(id, 0, 0))
+    await addSet(id, await exerciseId(id, 0))
+    expect(await sets(id)).toEqual([[hold(30)]])
+  })
+
+  it('and others give sets of their own kind when swapped', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'dip')
+    await swapExercise(id, await exerciseId(id, 0), 'plank')
+    expect(await sets(id)).toEqual([[hold(30), hold(30), hold(30)]])
+
+    await updateSet(id, await setId(id, 0, 0), { seconds: 40, done: true })
+    await swapExercise(id, await exerciseId(id, 0), 'dip')
+    expect(await sets(id)).toEqual([[hold(40, true)], [lift, lift]])
+  })
+
+  it('can be created', async () => {
+    const id = await createExercise('Wall sit', 'Legs', true)
+    expect(await db.exercises.get(id)).toEqual({ id, name: 'Wall sit', muscle: 'Legs', custom: true, timed: true })
+    expect(await db.exercises.get(await createExercise('Sled push', 'Legs'))).not.toHaveProperty('timed')
   })
 })
 

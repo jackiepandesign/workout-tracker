@@ -76,6 +76,23 @@ describe('progress', () => {
   })
 })
 
+describe('timed exercises', () => {
+  const hold = (seconds: number): SetEntry => ({ ...set(0, 0), seconds })
+  const planks = [workout(1, 'plank', [hold(60), hold(90)]), workout(2, 'plank', [hold(90), hold(75)]), workout(3, 'plank', [hold(45)])]
+
+  it('have the longest duration as best, the earliest on a tie', () => {
+    expect(personalBest(planks, 'plank', 'lb', true))
+      .toEqual({ measure: 'time', weight: 0, reps: 0, seconds: 90, date: 1 })
+  })
+
+  it('have the longest duration of each workout as progress', () => {
+    expect(progress(planks, 'plank', 'lb', true)).toEqual({
+      measure: 'time',
+      points: [{ date: 1, value: 90 }, { date: 2, value: 90 }, { date: 3, value: 45 }],
+    })
+  })
+})
+
 describe('switching unit', () => {
   it('converts for display without changing stored workouts', () => {
     const stored = [...lifts].reverse()

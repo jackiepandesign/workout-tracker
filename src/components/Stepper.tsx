@@ -1,7 +1,11 @@
 import { useState } from 'react'
-import { parseAmount, step as stepBy } from '../domain/units'
+import { clockLabel } from '../domain/labels'
+import { parseAmount, parseSeconds, step as stepBy } from '../domain/units'
+import { MAX_SECONDS, MIN_SECONDS } from '../domain/workout'
 import { useOnLeave } from './useOnLeave'
 import { useSaved } from './useSaved'
+
+const clampTime = (seconds: number) => Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, seconds))
 
 /** A number with − and + buttons that can also be typed. The label completes "Increase …". */
 export default function Stepper({
@@ -10,6 +14,7 @@ export default function Stepper({
   value,
   step,
   whole = false,
+  time = false,
   onChange,
 }: {
   label: string
@@ -19,22 +24,33 @@ export default function Stepper({
   step: number
   /** Rejects typed fractions. */
   whole?: boolean
+  /** The value is a duration in seconds, shown as m:ss. */
+  time?: boolean
   /** Saves the value; false if that failed. */
   onChange: (value: number) => Promise<boolean>
 }) {
   const [current, change] = useSaved(value, onChange)
   // What is being typed; undefined when nothing is.
   const [draft, setDraft] = useState<string>()
+  // While typing a time, the caption shows how: phone keypads with digits have no colon.
+  const [focused, setFocused] = useState(false)
 
   /** The typed number, or the current one if nothing usable was typed. */
   function entered(): number {
-    const typed = draft === undefined ? null : parseAmount(draft)
-    return typed === null || (whole && !Number.isInteger(typed)) ? current : typed
+    if (draft === undefined) return current
+    const typed = time ? parseSeconds(draft) : parseAmount(draft)
+    if (typed === null || (whole && !Number.isInteger(typed)) || (time && clampTime(typed) !== typed)) return current
+    return typed
   }
 
   function commit(next: number) {
     setDraft(undefined)
     if (next !== current) change(next)
+  }
+
+  function stepTo(delta: number) {
+    const next = stepBy(entered(), delta)
+    commit(time ? clampTime(next) : next)
   }
 
   useOnLeave(() => commit(entered()))
@@ -45,7 +61,7 @@ export default function Stepper({
         type="button"
         className="btn btn-icon"
         aria-label={`Decrease ${label}`}
-        onClick={() => commit(stepBy(entered(), -step))}
+        onClick={() => stepTo(-step)}
       >
         −
       </button>
@@ -53,29 +69,36 @@ export default function Stepper({
         <input
           className="input num"
           type="text"
+          // The numeric keypad has no separator for minutes and seconds; the decimal one has.
           inputMode={whole ? 'numeric' : 'decimal'}
           enterKeyHint="done"
           autoComplete="off"
           maxLength={6}
           aria-label={label[0].toUpperCase() + label.slice(1)}
-          value={draft ?? String(current)}
+          value={draft ?? (time ? clockLabel(current) : String(current))}
           onChange={(e) => setDraft(e.target.value)}
           // Typing replaces the number instead of adding digits to it.
-          onFocus={(e) => e.target.select()}
-          onBlur={() => commit(entered())}
+          onFocus={(e) => {
+            e.target.select()
+            setFocused(true)
+          }}
+          onBlur={() => {
+            setFocused(false)
+            commit(entered())
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />
         <span className="stepper-caption" aria-hidden="true">
-          {caption}
+          {time && focused ? '90 or 1.30' : caption}
         </span>
       </span>
       <button
         type="button"
         className="btn btn-icon"
         aria-label={`Increase ${label}`}
-        onClick={() => commit(stepBy(entered(), step))}
+        onClick={() => stepTo(step)}
       >
         +
       </button>

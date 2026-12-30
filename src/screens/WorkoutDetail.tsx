@@ -4,8 +4,9 @@ import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { db } from '../data/db'
 import { deleteWorkout, readSettings } from '../data/store'
-import { dateLabel, durationLabel, exerciseLabels, setLabel, timeLabel } from '../domain/labels'
+import { dateLabel, durationLabel, exerciseLabels, setLabel, timeLabel, timeOfSet } from '../domain/labels'
 import { convert } from '../domain/units'
+import { isTimed } from '../domain/workout'
 import { navigate } from '../router'
 
 /** One finished workout. Remount it (key) to change id. */
@@ -13,7 +14,7 @@ export default function WorkoutDetail({ id }: { id: string }) {
   const data = useLiveQuery(async () => ({
     workout: await db.workouts.get(id),
     unit: (await readSettings()).unit,
-    names: new Map((await db.exercises.toArray()).map((e) => [e.id, e.name])),
+    exercises: new Map((await db.exercises.toArray()).map((e) => [e.id, e])),
   }))
   const [confirming, setConfirming] = useState(false)
   // Set while deleting, so that "not found" does not flash up before the list.
@@ -35,7 +36,7 @@ export default function WorkoutDetail({ id }: { id: string }) {
   }
 
   if (!data) return null
-  const { workout, unit, names } = data
+  const { workout, unit, exercises } = data
 
   // The active workout belongs to the logging screen, not to history.
   if (workout?.status !== 'finished') {
@@ -52,7 +53,7 @@ export default function WorkoutDetail({ id }: { id: string }) {
 
   const labels = exerciseLabels(
     workout.exercises.map((e) => e.exerciseId),
-    names,
+    new Map(Array.from(exercises.values(), (e) => [e.id, e.name])),
   )
 
   return (
@@ -62,14 +63,16 @@ export default function WorkoutDetail({ id }: { id: string }) {
       </a>
       <h1 className="page-title">{workout.name}</h1>
       <p className="muted">
-        {dateLabel(workout.startedAt)}, {timeLabel(workout.startedAt)}
-        {workout.finishedAt !== undefined && ` · ${durationLabel(workout.finishedAt - workout.startedAt)}`}
+        {dateLabel(workout.startedAt)}
+        {/* A workout without a finish time was logged by date alone, so its start time says nothing. */}
+        {workout.finishedAt !== undefined &&
+          `, ${timeLabel(workout.startedAt)} · ${durationLabel(workout.finishedAt - workout.startedAt)}`}
       </p>
       {failed && <SaveError onDismiss={() => setFailed(false)} />}
       {workout.exercises.map((exercise, i) => (
         <section key={exercise.id} className="card" aria-label={labels[i]}>
           <h2 className="card-title">
-            {names.has(exercise.exerciseId) ? (
+            {exercises.has(exercise.exerciseId) ? (
               <a href={`#/exercise/${exercise.exerciseId}`}>{labels[i]}</a>
             ) : (
               labels[i]
@@ -78,7 +81,11 @@ export default function WorkoutDetail({ id }: { id: string }) {
           {exercise.note && <p className="muted note">{exercise.note}</p>}
           <ol className="set-list">
             {exercise.sets.map((set) => (
-              <li key={set.id}>{setLabel(convert(set.weight, set.unit, unit), set.reps, unit)}</li>
+              <li key={set.id}>
+                {isTimed(exercises.get(exercise.exerciseId), exercise.sets)
+                  ? timeOfSet(set)
+                  : setLabel(convert(set.weight, set.unit, unit), set.reps, unit)}
+              </li>
             ))}
           </ol>
         </section>

@@ -4,6 +4,8 @@ export interface SetEntry {
   weight: number
   unit: Unit
   reps: number
+  /** Only on sets of timed exercises, whose weight and reps are 0. */
+  seconds?: number
   done: boolean
 }
 
@@ -43,6 +45,8 @@ export interface Exercise {
   name: string
   muscle: string
   custom: boolean
+  /** Logged as a duration. Never changed, so that logged sets fit their exercise. */
+  timed?: boolean
 }
 
 export interface Routine {

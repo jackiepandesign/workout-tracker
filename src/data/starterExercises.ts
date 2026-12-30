@@ -59,9 +59,19 @@ const LIFTS: Record<MuscleGroup, [id: string, name: string][]> = {
     ['cable-crunch', 'Cable crunch'],
     ['hanging-leg-raise', 'Hanging leg raise'],
     ['ab-wheel-rollout', 'Ab wheel rollout'],
+    ['plank', 'Plank'],
+    ['side-plank', 'Side plank'],
   ],
 }
 
+const TIMED = new Set(['plank', 'side-plank'])
+
 export const STARTER_EXERCISES: Exercise[] = MUSCLE_GROUPS.flatMap((muscle) =>
-  LIFTS[muscle].map(([id, name]) => ({ id, name, muscle, custom: false })),
+  LIFTS[muscle].map(([id, name]) => ({
+    id,
+    name,
+    muscle,
+    custom: false,
+    ...(TIMED.has(id) && { timed: true }),
+  })),
 )

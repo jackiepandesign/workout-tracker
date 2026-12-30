@@ -90,12 +90,13 @@ function NewExerciseForm({
 }) {
   const [name, setName] = useState(initialName)
   const [muscle, setMuscle] = useState<string>(MUSCLE_GROUPS[0])
+  const [timed, setTimed] = useState(false)
   const [error, setError] = useState('')
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     try {
-      onCreated(await createExercise(name, muscle), name.trim())
+      onCreated(await createExercise(name, muscle, timed), name.trim())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The exercise could not be saved.')
     }
@@ -124,6 +125,20 @@ function NewExerciseForm({
           ))}
         </select>
       </label>
+      <div>
+        <label className="check">
+          <input
+            type="checkbox"
+            aria-describedby="timed-hint"
+            checked={timed}
+            onChange={(e) => setTimed(e.target.checked)}
+          />
+          Timed
+        </label>
+        <p id="timed-hint" className="muted">
+          Log a time instead of weight and reps, as for a plank. This can't be changed later.
+        </p>
+      </div>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -133,7 +148,7 @@ function NewExerciseForm({
         <button type="button" className="btn" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary">
+        <button type="submit" className="btn btn-primary" onClick={ignoreDoubleTap}>
           Add exercise
         </button>
       </div>
@@ -171,7 +186,14 @@ export default function ExercisePicker({
         <h2 id="picker-title" className="sheet-title">
           {title}
         </h2>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={(event) => {
+            ignoreDoubleTap(event)
+            onClose()
+          }}
+        >
           Close
         </button>
       </div>

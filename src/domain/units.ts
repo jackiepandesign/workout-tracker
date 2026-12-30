@@ -16,6 +16,12 @@ export function parseAmount(text: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
+/** Typed duration: seconds, or minutes and seconds as "1:30". Phone keypads with digits lack a colon, so "1.30" too. */
+export function parseSeconds(text: string): number | null {
+  const [, minutes = '0', seconds] = /^(?:(\d+)[:.,](?=[0-5]\d$))?(\d+)$/.exec(text.trim()) ?? []
+  return seconds === undefined ? null : Number(minutes) * 60 + Number(seconds)
+}
+
 export function step(value: number, delta: number): number {
   // Rounded to two decimals so repeated steps never show 0.30000000000000004.
   return Math.max(0, Math.round((value + delta) * 100) / 100)

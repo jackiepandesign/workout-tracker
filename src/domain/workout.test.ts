@@ -1,5 +1,5 @@
 import type { SetEntry, Workout } from '../types'
-import { finishWorkout, prefillSets } from './workout'
+import { finishWorkout, isTimed, prefillSets, summarizeSets } from './workout'
 
 const set = (weight: number, reps: number, done = true): SetEntry => ({ weight, unit: 'lb', reps, done })
 
@@ -29,6 +29,27 @@ describe('prefillSets', () => {
     const blank = [{ weight: 0, unit: 'kg', reps: 8, done: false }]
     expect(prefillSets(undefined, 1, 'kg')).toEqual(blank)
     expect(prefillSets([], 1, 'kg')).toEqual(blank)
+  })
+})
+
+describe('timed exercises', () => {
+  const hold = (seconds: number, done = true): SetEntry => ({ ...set(0, 0, done), seconds })
+  const plank = { id: 'plank', name: 'Plank', muscle: 'Core', custom: false, timed: true }
+
+  it('start at 30 seconds, or at the durations of last time', () => {
+    expect(prefillSets(undefined, 1, 'lb', true)).toEqual([hold(30, false)])
+    expect(prefillSets([hold(60), hold(47)], 3, 'lb', true)).toEqual([hold(60, false), hold(47, false), hold(47, false)])
+  })
+
+  it('are summarised by their durations', () => {
+    expect(summarizeSets([hold(60), hold(60), hold(45)], 'lb', true)).toBe('1:00, 1:00, 0:45')
+  })
+
+  it('are known by the exercise, or by the sets when the exercise is missing', () => {
+    expect(isTimed(plank, [])).toBe(true)
+    expect(isTimed({ ...plank, timed: undefined }, [hold(30)])).toBe(false)
+    expect(isTimed(undefined, [hold(30)])).toBe(true)
+    expect(isTimed(undefined, [set(135, 8)])).toBe(false)
   })
 })
 

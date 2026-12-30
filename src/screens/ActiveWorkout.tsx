@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { unlockBeep } from '../components/beep'
-import { DOUBLE_TAP_MS } from '../components/doubleTap'
+import { DOUBLE_TAP_MS, ignoreDoubleTap } from '../components/doubleTap'
 import ExerciseCard, { type Actions } from '../components/ExerciseCard'
 import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
@@ -20,16 +20,16 @@ import {
   updateSet,
 } from '../data/store'
 import { exerciseLabels, plural } from '../domain/labels'
-import { countSets } from '../domain/workout'
+import { countSets, isTimed } from '../domain/workout'
 import { navigate } from '../router'
-import type { Settings, StoredWorkout } from '../types'
+import type { Exercise, Settings, StoredWorkout } from '../types'
 import WorkoutHome from './WorkoutHome'
 
 export default function ActiveWorkout() {
   const data = useLiveQuery(async () => ({
     workout: await activeWorkout(),
     settings: await readSettings(),
-    names: new Map((await db.exercises.toArray()).map((e) => [e.id, e.name])),
+    exercises: new Map((await db.exercises.toArray()).map((e) => [e.id, e])),
   }))
   // Set while finishing or discarding, so that the home screen does not flash up before the next screen.
   const [leaving, setLeaving] = useState(false)
@@ -41,7 +41,7 @@ export default function ActiveWorkout() {
         key={data.workout.id}
         workout={data.workout}
         settings={data.settings}
-        names={data.names}
+        exercises={data.exercises}
         onLeaving={setLeaving}
       />
     )
@@ -52,12 +52,12 @@ export default function ActiveWorkout() {
 function Logger({
   workout,
   settings,
-  names,
+  exercises,
   onLeaving,
 }: {
   workout: StoredWorkout
   settings: Settings
-  names: Map<string, string>
+  exercises: Map<string, Exercise>
   onLeaving: (leaving: boolean) => void
 }) {
   const [picking, setPicking] = useState<'add' | { swap: string; label: string }>()
@@ -65,7 +65,7 @@ function Logger({
   const [failed, setFailed] = useState<string[]>([])
   const labels = exerciseLabels(
     workout.exercises.map((e) => e.exerciseId),
-    names,
+    new Map(Array.from(exercises.values(), (e) => [e.id, e.name])),
   )
   const { done, notDone } = countSets(workout.exercises)
 
@@ -199,12 +199,20 @@ function Logger({
           workoutId={workout.id}
           exercise={exercise}
           label={labels[i]}
+          timed={isTimed(exercises.get(exercise.exerciseId), exercise.sets)}
           settings={settings}
           actions={{ save, editSet, editNote, toggleDone, remove }}
           onSwap={() => openSwap(exercise.id, labels[i])}
         />
       ))}
-      <button type="button" className="btn btn-block" onClick={() => setPicking('add')}>
+      <button
+        type="button"
+        className="btn btn-block"
+        onClick={(event) => {
+          ignoreDoubleTap(event)
+          setPicking('add')
+        }}
+      >
         Add exercise
       </button>
 

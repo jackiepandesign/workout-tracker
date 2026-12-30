@@ -33,6 +33,14 @@ async function fill() {
   await setRest(active, Date.now() + 60_000)
 }
 
+/** An active workout with one set of planks. */
+async function fillTimed(seconds = 47) {
+  const id = await startWorkout()
+  await addExercise(id, 'plank')
+  const [set] = (await db.workouts.get(id))!.exercises[0].sets
+  await updateSet(id, set.id, { seconds, done: true })
+}
+
 describe('export', () => {
   it('holds every table and the active workout', async () => {
     await fill()
@@ -83,6 +91,30 @@ describe('import', () => {
     await importBackup(JSON.stringify(file))
 
     expect(await db.workouts.get(workout.id)).toEqual(workout)
+  })
+
+  it('keeps durations', async () => {
+    await fillTimed()
+    const before = await exportBackup()
+    await clear()
+    await importBackup(before)
+
+    expect(await exportBackup()).toBe(before)
+    expect((await db.workouts.toArray())[0].exercises[0].sets[0]).toMatchObject({ weight: 0, reps: 0, seconds: 47 })
+  })
+
+  it.each([5, 3600])('accepts a set of %d seconds', async (seconds) => {
+    await fillTimed(seconds)
+    await expect(importBackup(await exportBackup())).resolves.toBeUndefined()
+  })
+
+  it("adds no second plank beside the user's own", async () => {
+    const file = JSON.parse(await exportBackup())
+    file.exercises = [{ id: 'mine', name: 'plank', muscle: 'Core', custom: true }]
+    await importBackup(JSON.stringify(file))
+
+    expect(await db.exercises.get('plank')).toBeUndefined()
+    expect(await db.exercises.get('mine')).toEqual(file.exercises[0])
   })
 
   it('replaces what was there', async () => {
@@ -213,6 +245,8 @@ describe('rejected files', () => {
     ['half a rep', (f) => (set(f).reps = 1.5)],
     ['reps as text', (f) => (set(f).reps = '5')],
     ['done as a number', (f) => (set(f).done = 1)],
+    ['timed as text', (f) => (f.exercises[0].timed = 'yes')],
+    ['seconds on an untimed exercise', (f) => (set(f).seconds = 30)],
   ]
 
   it.each(damage)('rejects %s', async (_, spoil) => {
@@ -220,5 +254,23 @@ describe('rejected files', () => {
     const file = JSON.parse(await exportBackup())
     spoil(file)
     await expectRejected(JSON.stringify(file).replace('"1e999"', '1e999'), DAMAGED)
+  })
+
+  it.each<[string, object]>([
+    ['no seconds', { seconds: undefined }],
+    ['null seconds', { seconds: null }],
+    ['zero seconds', { seconds: 0 }],
+    ['negative seconds', { seconds: -30 }],
+    ['4 seconds', { seconds: 4 }],
+    ['3601 seconds', { seconds: 3601 }],
+    ['half a second', { seconds: 30.5 }],
+    ['seconds as text', { seconds: '30' }],
+    ['weight', { weight: 10 }],
+    ['reps', { reps: 8 }],
+  ])('rejects a timed set with %s', async (_, spoiled) => {
+    await fillTimed()
+    const file = JSON.parse(await exportBackup())
+    Object.assign(file.workouts[0].exercises[0].sets[0], spoiled)
+    await expectRejected(JSON.stringify(file), DAMAGED)
   })
 })

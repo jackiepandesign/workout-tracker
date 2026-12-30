@@ -60,6 +60,22 @@ describe('exercises screen', () => {
     expect(screen.queryByRole('textbox', { name: 'Exercise name' })).not.toBeInTheDocument()
   })
 
+  it('creates a timed exercise only when Timed is chosen', async () => {
+    const user = await open('/exercises')
+    for (const name of ['Wall sit', 'Sled push']) {
+      await user.clear(await screen.findByRole('searchbox'))
+      await user.click(await button('New exercise'))
+      await user.type(screen.getByRole('textbox', { name: 'Exercise name' }), name)
+      const timed = screen.getByRole('checkbox', { name: 'Timed' })
+      expect(timed).not.toBeChecked()
+      if (name === 'Wall sit') await user.click(timed)
+      await user.click(await button('Add exercise'))
+      expect(await screen.findByRole('link', { name })).toBeVisible()
+    }
+    const custom = await db.exercises.filter((e) => e.custom).toArray()
+    expect(Object.fromEntries(custom.map((e) => [e.name, e.timed]))).toEqual({ 'Wall sit': true, 'Sled push': undefined })
+  })
+
   it.each([
     ['   ', 'Enter a name for the exercise.'],
     ['bench PRESS', '"Bench press" already exists.'],

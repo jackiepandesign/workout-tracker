@@ -285,6 +285,22 @@ textarea {
   border-color: var(--accent);
 }
 
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check > input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 /* Screen pieces */
 
 .stack,
@@ -434,6 +450,11 @@ textarea {
   gap: var(--space-2);
 }
 
+/* One stepper, level with the middle of Done. */
+.set-row-timed > .set-steppers {
+  justify-content: center;
+}
+
 .stepper {
   display: flex;
 }
@@ -554,6 +575,19 @@ textarea {
     grid-column: 1 / -1;
     gap: var(--space-2);
     margin-left: 0;
+  }
+
+  /* With one stepper, × fits beside Done instead of on a line of its own. */
+  .set-row-timed > .set-side {
+    display: contents;
+  }
+
+  .set-row-timed .set-remove {
+    grid-row: 2;
+  }
+
+  .set-row-timed > .set-done {
+    grid-column: 2;
   }
 }
 

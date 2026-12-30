@@ -1,7 +1,11 @@
-import type { SetEntry, Unit, Workout, WorkoutExercise } from '../types'
+import type { Exercise, SetEntry, Unit, Workout, WorkoutExercise } from '../types'
+import { timesLabel } from './labels'
 import { convert } from './units'
 
 const DEFAULT_REPS = 8
+const DEFAULT_SECONDS = 30
+export const MIN_SECONDS = 5
+export const MAX_SECONDS = 3600
 export const NOTE_MAX = 200
 
 /** The note as it is stored; '' when it is blank. */
@@ -17,9 +21,19 @@ export function countSets(exercises: WorkoutExercise[]): { done: number; notDone
   return { done, notDone: sets.length - done }
 }
 
-export function prefillSets(previous: SetEntry[] | undefined, count: number, unit: Unit): SetEntry[] {
+/** Whether sets are durations. The exercise says so; only when it is missing do its sets have to tell. */
+export const isTimed = (exercise: Exercise | undefined, sets: SetEntry[]): boolean =>
+  exercise ? exercise.timed === true : sets.some(s => s.seconds !== undefined)
+
+export function prefillSets(
+  previous: SetEntry[] | undefined,
+  count: number,
+  unit: Unit,
+  timed = false,
+): SetEntry[] {
   return Array.from({ length: count }, (_, i) => {
     const source = previous?.[i] ?? previous?.at(-1)
+    if (timed) return { weight: 0, unit, reps: 0, seconds: source?.seconds ?? DEFAULT_SECONDS, done: false }
     return {
       weight: source ? convert(source.weight, source.unit, unit) : 0,
       unit,
@@ -29,8 +43,9 @@ export function prefillSets(previous: SetEntry[] | undefined, count: number, uni
   })
 }
 
-/** "135 × 8, 8, 7", or "135 × 8, 145 × 5" when weights differ, or "8, 8, 7" when there is no weight. */
-export function summarizeSets(sets: SetEntry[], unit: Unit): string {
+/** "135 × 8, 8, 7", or "135 × 8, 145 × 5" when weights differ, "8, 8, 7" without weight, or "1:00, 0:45" when timed. */
+export function summarizeSets(sets: SetEntry[], unit: Unit, timed = false): string {
+  if (timed) return timesLabel(sets)
   const weights = sets.map(s => convert(s.weight, s.unit, unit))
   if (weights.some(weight => weight !== weights[0])) {
     return sets.map((s, i) => `${weights[i]} × ${s.reps}`).join(', ')

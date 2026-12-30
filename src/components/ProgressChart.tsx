@@ -1,9 +1,15 @@
-import { measureLabel, plural } from '../domain/labels'
+import { clockLabel, measureLabel, plural } from '../domain/labels'
 import type { Measure } from '../domain/stats'
 import type { Unit } from '../types'
 
 // More dots than this would run into one another on a narrow phone; then only the latest is marked.
 const MAX_DOTS = 16
+
+const TITLES: Record<Measure, string> = {
+  weight: 'Top weight per workout',
+  reps: 'Most reps per workout',
+  time: 'Longest time per workout',
+}
 
 const round = (value: number) => Math.round(value * 100) / 100
 
@@ -17,6 +23,21 @@ function axisTicks(min: number, max: number, smallest: number): number[] {
   // Reps are whole numbers, so no step of 2.5.
   const nice = [1, 2, 2.5, 5, 10].filter((n) => smallest > 1 || Number.isInteger(n * scale))
   const step = nice.find((n) => n * scale >= raw)! * scale
+  return stepsAround(min, max, step)
+}
+
+// Seconds that read well as m:ss. The last is a third of the longest time, 60:00.
+const TIME_STEPS = [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200]
+
+/** Like axisTicks, for seconds. */
+function timeTicks(min: number, max: number): number[] {
+  // All values equal: the range is widened a little, so that the line is not on the edge.
+  if (min === max) return stepsAround(min - 1, max + 1, 15)
+  return stepsAround(min, max, TIME_STEPS.find((n) => n >= (max - min) / 3) ?? 1200)
+}
+
+/** The multiples of step from the last at or below min to the first at or above max. */
+function stepsAround(min: number, max: number, step: number): number[] {
   const first = Math.floor(min / step)
   const count = Math.ceil(max / step) - first + 1
   return Array.from({ length: count }, (_, i) => round((first + i) * step))
@@ -37,7 +58,8 @@ export default function ProgressChart({
   const values = points.map((p) => p.value)
   const min = Math.min(...values)
   const max = Math.max(...values)
-  const ticks = axisTicks(min, max, measure === 'reps' ? 1 : unit === 'kg' ? 2.5 : 5)
+  const ticks =
+    measure === 'time' ? timeTicks(min, max) : axisTicks(min, max, measure === 'reps' ? 1 : unit === 'kg' ? 2.5 : 5)
   const bottom = ticks[0]
   const height = ticks[ticks.length - 1] - bottom
 
@@ -64,7 +86,7 @@ export default function ProgressChart({
   const dates = [...new Set([axisDate(start), axisDate(end)])]
 
   const text = (value: number) => measureLabel(value, measure, unit)
-  const title = measure === 'weight' ? 'Top weight per workout' : 'Most reps per workout'
+  const title = TITLES[measure]
   const description =
     points.length === 1
       ? `${title}: 1 workout on ${day(start)}, ${text(values[0])}.`
@@ -77,7 +99,7 @@ export default function ProgressChart({
       <div className="chart-plot">
         {ticks.map((tick) => (
           <span key={tick} className="chart-tick" style={{ top: `${y(tick)}%` }}>
-            {tick}
+            {measure === 'time' ? clockLabel(tick) : tick}
           </span>
         ))}
         {/* Stretched to the plot; the strokes keep their width. */}

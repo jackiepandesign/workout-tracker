@@ -539,6 +539,130 @@ describe('swapping', () => {
   })
 })
 
+describe('double taps around the picker', () => {
+  const place = { clientX: 200, clientY: 300 }
+
+  it('do not pick the row that opens under Add exercise', async () => {
+    await putActive([])
+    await open()
+    fireEvent.click(await button('Add exercise'), place)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Dip' }), place)
+    await settle()
+    expect(screen.getByRole('dialog')).toBeVisible()
+    expect(await storedSets()).toEqual([])
+  })
+
+  it.each(['Close', 'Add exercise'])('do not reach the card under %s', async (name) => {
+    await putActive([bench(set(135, 8))])
+    await open()
+    fireEvent.click(await button('Swap Bench press'))
+    const picker = within(await screen.findByRole('dialog'))
+    if (name === 'Add exercise') {
+      fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Sled push' } })
+      fireEvent.click(picker.getByRole('button', { name: 'New exercise' }))
+    }
+    const { done } = await benchRow()
+    fireEvent.click(picker.getByRole('button', { name }), place)
+    fireEvent.click(done, place)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await settle()
+    expect((await storedSets()).flat().some((s) => s.done)).toBe(false)
+  })
+})
+
+describe('timed exercises', () => {
+  const hold = (seconds: number, done = false): SetEntry => ({ ...set(0, 0, done), seconds })
+  const plank = (...sets: SetEntry[]): WorkoutExercise => ({ exerciseId: 'plank', sets })
+  const storedHolds = async () => (await stored()).exercises.map((e) => e.sets.map((s) => s.seconds))
+  const plankRow = async (label = 'Plank') => {
+    const group = within(await row(`${label} set 1`))
+    return {
+      time: group.getByRole('textbox', { name: `Time, ${label} set 1` }),
+      more: group.getByRole('button', { name: /increase time/i }),
+      less: group.getByRole('button', { name: /decrease time/i }),
+      done: group.getByRole('button', { name: /^done/i }),
+    }
+  }
+
+  it('show only a time, and what was done last time', async () => {
+    await putFinished('old', NOW - 1000, [plank(hold(60, true), hold(60, true), hold(45, true))])
+    await putActive([plank(hold(90))])
+    await open()
+    expect((await plankRow()).time).toHaveValue('1:30')
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /weight|reps/i })).not.toBeInTheDocument()
+    expect(await screen.findByText('last: 1:00, 1:00, 0:45')).toBeVisible()
+  })
+
+  it('move in steps of 5 seconds, save and start the rest', async () => {
+    await putActive([plank(hold(47))])
+    await open()
+    const { time, more, less, done } = await plankRow()
+    for (let i = 0; i < 4; i++) fireEvent.click(more)
+    fireEvent.click(less)
+    expect(time).toHaveValue('1:02')
+    fireEvent.click(done)
+    await waitFor(async () => expect((await stored()).exercises[0].sets[0]).toMatchObject(hold(62, true)))
+    await waitFor(async () => expect((await stored()).restEndsAt).toBe(NOW + 90_000))
+  })
+
+  it.each([
+    ['decrease', 7, '0:05', 5],
+    ['increase', 3598, '60:00', 3600],
+  ] as const)('stop at the limit on %s', async (way, from, shown, seconds) => {
+    await putActive([plank(hold(from))])
+    await open()
+    const { time, more, less } = await plankRow()
+    for (let i = 0; i < 3; i++) fireEvent.click(way === 'increase' ? more : less)
+    expect(time).toHaveValue(shown)
+    await waitFor(async () => expect(await storedHolds()).toEqual([[seconds]]))
+  })
+
+  it.each([
+    ['90', '1:30', 90],
+    ['1:30', '1:30', 90],
+    ['1.30', '1:30', 90],
+    ['0:47', '0:47', 47],
+    ['5', '0:05', 5],
+    ['3600', '60:00', 3600],
+  ])('accept %j typed', async (typed, shown, seconds) => {
+    await putActive([plank(hold(30))])
+    const user = await open()
+    const { time } = await plankRow()
+    await user.clear(time)
+    await user.type(time, `${typed}{Enter}`)
+    expect(time).toHaveValue(shown)
+    await waitFor(async () => expect(await storedHolds()).toEqual([[seconds]]))
+  })
+
+  it.each(['1:75', '4', '0', '3601', '60:01', '-30', 'x', ''])('reject %j typed', async (typed) => {
+    await putActive([plank(hold(30))])
+    await open()
+    const { time } = await plankRow()
+    typeWithoutLeaving(time, typed)
+    fireEvent.blur(time)
+    expect(time).toHaveValue('0:30')
+    await settle()
+    expect(await storedHolds()).toEqual([[30]])
+  })
+
+  it('save what is typed when Done is tapped', async () => {
+    await putActive([plank(hold(30))])
+    await open()
+    const { time, done } = await plankRow()
+    typeWithoutLeaving(time, '1:15')
+    fireEvent.click(done)
+    await waitFor(async () => expect((await stored()).exercises[0].sets[0]).toMatchObject(hold(75, true)))
+  })
+
+  it('keep their controls when the exercise is missing', async () => {
+    await putActive([{ exerciseId: 'gone', sets: [hold(45)] }])
+    await open()
+    expect((await plankRow('Unknown exercise')).time).toHaveValue('0:45')
+  })
+})
+
 describe('notes', () => {
   const note = () => screen.findByRole('textbox', { name: 'Note for Bench press' })
   const storedNote = async () => (await stored()).exercises[0].note

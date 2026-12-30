@@ -13,6 +13,7 @@ import { useSaved } from './useSaved'
 
 const WEIGHT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 }
 const REPS_STEP = 1
+const SECONDS_STEP = 5
 
 /** What the rows need to change the workout. The functions return false when nothing was saved. */
 export interface Actions {
@@ -31,6 +32,7 @@ export default function ExerciseCard({
   workoutId,
   exercise,
   label,
+  timed,
   settings,
   actions,
   onSwap,
@@ -38,6 +40,8 @@ export default function ExerciseCard({
   workoutId: string
   exercise: StoredExercise
   label: string
+  /** Its sets are durations. */
+  timed: boolean
   settings: Settings
   actions: Actions
   onSwap: () => void
@@ -61,7 +65,7 @@ export default function ExerciseCard({
         <h2 className="card-title">{label}</h2>
         {previous && previous.sets.length > 0 && (
           <p className="muted note">
-            {previous.notes ? `last (${previous.notes})` : 'last'}: {summarizeSets(previous.sets, unit)}
+            {previous.notes ? `last (${previous.notes})` : 'last'}: {summarizeSets(previous.sets, unit, timed)}
           </p>
         )}
       </div>
@@ -72,6 +76,7 @@ export default function ExerciseCard({
           number={i + 1}
           label={`${label} set ${i + 1}`}
           set={set}
+          timed={timed}
           unit={unit}
           onChange={(patch) => actions.editSet(set.id, patch)}
           onToggle={(done) => actions.toggleDone(set.id, done)}
@@ -135,6 +140,7 @@ function SetRow({
   number,
   label,
   set,
+  timed,
   unit,
   onChange,
   onToggle,
@@ -143,6 +149,7 @@ function SetRow({
   number: number
   label: string
   set: StoredSet
+  timed: boolean
   unit: Unit
   onChange: (patch: Partial<SetEntry>) => Promise<boolean>
   onToggle: (done: boolean) => Promise<boolean>
@@ -151,7 +158,7 @@ function SetRow({
   const [done, setDone] = useSaved(set.done, onToggle)
 
   return (
-    <div className={done ? 'set-row set-row-done' : 'set-row'} role="group" aria-label={label}>
+    <div className={`set-row${done ? ' set-row-done' : ''}${timed ? ' set-row-timed' : ''}`} role="group" aria-label={label}>
       <div className="set-side">
         <span className="set-number" aria-hidden="true">
           {number}
@@ -161,21 +168,34 @@ function SetRow({
         </button>
       </div>
       <div className="set-steppers">
-        <Stepper
-          label={`weight, ${label}`}
-          caption={unit}
-          value={convert(set.weight, set.unit, unit)}
-          step={WEIGHT_STEP[unit]}
-          onChange={(weight) => onChange({ weight, unit })}
-        />
-        <Stepper
-          label={`reps, ${label}`}
-          caption="reps"
-          value={set.reps}
-          step={REPS_STEP}
-          whole
-          onChange={(reps) => onChange({ reps })}
-        />
+        {timed ? (
+          <Stepper
+            label={`time, ${label}`}
+            caption="min:sec"
+            value={set.seconds ?? 0}
+            step={SECONDS_STEP}
+            time
+            onChange={(seconds) => onChange({ seconds })}
+          />
+        ) : (
+          <>
+            <Stepper
+              label={`weight, ${label}`}
+              caption={unit}
+              value={convert(set.weight, set.unit, unit)}
+              step={WEIGHT_STEP[unit]}
+              onChange={(weight) => onChange({ weight, unit })}
+            />
+            <Stepper
+              label={`reps, ${label}`}
+              caption="reps"
+              value={set.reps}
+              step={REPS_STEP}
+              whole
+              onChange={(reps) => onChange({ reps })}
+            />
+          </>
+        )}
       </div>
       <button
         type="button"

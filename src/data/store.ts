@@ -1,5 +1,5 @@
 import type { Routine, SetEntry, Settings, StoredSet, StoredWorkout } from '../types'
-import { cleanNote, countSets, finishWorkout, joinNotes, prefillSets } from '../domain/workout'
+import { cleanNote, countSets, finishWorkout, isTimed, joinNotes, prefillSets } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
 
@@ -12,10 +12,16 @@ export function newId(): string {
   return Array.from(random, (n) => n.toString(36)).join('-')
 }
 
+/** Names that differ only in case or outer spaces count as the same. */
+const nameKey = (name: string) => name.trim().toLowerCase()
+
 export function ensureSeeded(): Promise<void> {
   return db.transaction('rw', db.exercises, db.settings, async () => {
-    const found = await db.exercises.bulkGet(STARTER_EXERCISES.map((e) => e.id))
-    await db.exercises.bulkAdd(STARTER_EXERCISES.filter((_, i) => !found[i]))
+    const existing = await db.exercises.toArray()
+    const ids = new Set(existing.map((e) => e.id))
+    // By name too, because the user may have made an exercise before it became a starter.
+    const names = new Set(existing.map((e) => nameKey(e.name)))
+    await db.exercises.bulkAdd(STARTER_EXERCISES.filter((e) => !ids.has(e.id) && !names.has(nameKey(e.name))))
     if (!(await db.settings.get('settings'))) await db.settings.add(DEFAULT_SETTINGS)
   })
 }
@@ -53,12 +59,13 @@ export function activeWorkout(): Promise<StoredWorkout | undefined> {
 
 async function prefilled(exerciseId: string, count: number): Promise<StoredSet[]> {
   const { unit } = await readSettings()
-  return prefillSets(await previousSets(exerciseId), count, unit).map((set) => ({ ...set, id: newId() }))
+  const timed = isTimed(await db.exercises.get(exerciseId), [])
+  return prefillSets(await previousSets(exerciseId), count, unit, timed).map((set) => ({ ...set, id: newId() }))
 }
 
 export function startWorkout(routineId?: string): Promise<string> {
   // The check for an active workout and the insert share a transaction, so two calls cannot both insert.
-  return db.transaction('rw', db.workouts, db.routines, db.settings, async () => {
+  return db.transaction('rw', db.workouts, db.routines, db.exercises, db.settings, async () => {
     const active = await activeWorkout()
     if (active) return active.id
 
@@ -92,7 +99,7 @@ export function startWorkout(routineId?: string): Promise<string> {
 
 /** Reads, changes and saves the active workout in one step. Finished workouts are left alone. */
 function editActive(workoutId: string, edit: (w: StoredWorkout) => void | Promise<void>): Promise<void> {
-  return db.transaction('rw', db.workouts, db.settings, async () => {
+  return db.transaction('rw', db.workouts, db.exercises, db.settings, async () => {
     const workout = await db.workouts.get(workoutId)
     if (workout?.status !== 'active') return
     await edit(workout)
@@ -197,16 +204,17 @@ export function deleteRoutine(id: string): Promise<void> {
   return db.routines.delete(id)
 }
 
-export function createExercise(name: string, muscle: string): Promise<string> {
+/** Whether it is timed cannot be changed later. */
+export function createExercise(name: string, muscle: string, timed = false): Promise<string> {
   return db.transaction('rw', db.exercises, async () => {
     const trimmed = name.trim()
     if (!trimmed) throw new Error('Enter a name for the exercise.')
-    const wanted = trimmed.toLowerCase()
-    const duplicate = await db.exercises.filter((e) => e.name.toLowerCase() === wanted).first()
+    const wanted = nameKey(trimmed)
+    const duplicate = await db.exercises.filter((e) => nameKey(e.name) === wanted).first()
     if (duplicate) throw new Error(`"${duplicate.name}" already exists.`)
 
     const id = newId()
-    await db.exercises.add({ id, name: trimmed, muscle, custom: true })
+    await db.exercises.add({ id, name: trimmed, muscle, custom: true, ...(timed && { timed: true }) })
     return id
   })
 }

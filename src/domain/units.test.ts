@@ -1,4 +1,4 @@
-import { convert, parseAmount, step } from './units'
+import { convert, parseAmount, parseSeconds, step } from './units'
 
 describe('convert', () => {
   it('rounds converted weights to the nearest 0.5', () => {
@@ -22,6 +22,20 @@ describe('parseAmount', () => {
   it('returns null for blank, invalid or negative text', () => {
     for (const bad of ['', '  ', 'abc', '-5', '1.2.3', 'Infinity', '0x10', '9'.repeat(400)]) {
       expect(parseAmount(bad)).toBeNull()
+    }
+  })
+})
+
+describe('parseSeconds', () => {
+  it('accepts seconds, or minutes and seconds with any separator a phone keypad has', () => {
+    expect(['90', '1:30', '1.30', '1,30', ' 01:30 '].map(parseSeconds)).toEqual([90, 90, 90, 90, 90])
+    expect(parseSeconds('0:47')).toBe(47)
+    expect(parseSeconds('60:00')).toBe(3600)
+  })
+
+  it('returns null for anything else', () => {
+    for (const bad of ['', '  ', 'abc', '-5', '1:75', '1:5', '1.5', '1:', ':30', '1:00:00', '1e3']) {
+      expect(parseSeconds(bad)).toBeNull()
     }
   })
 })

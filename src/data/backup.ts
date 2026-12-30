@@ -1,5 +1,5 @@
 import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
-import { NOTE_MAX } from '../domain/workout'
+import { MAX_SECONDS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
 import { db } from './db'
 import { ensureSeeded, readSettings } from './store'
 
@@ -68,9 +68,12 @@ export function parseBackup(json: string): Backup {
   check(file.version === VERSION)
 
   const exerciseIds = new Set<string>()
+  const timedIds = new Set<unknown>()
   for (const exercise of list(file.exercises)) {
     addId(exerciseIds, exercise.id)
     check(isText(exercise.name) && isText(exercise.muscle) && typeof exercise.custom === 'boolean')
+    check(exercise.timed === undefined || typeof exercise.timed === 'boolean')
+    if (exercise.timed) timedIds.add(exercise.id)
   }
   const knownExercise = (id: unknown) => isText(id) && exerciseIds.has(id)
 
@@ -107,6 +110,8 @@ export function parseBackup(json: string): Backup {
         check(isUnit(set.unit))
         check(isWhole(set.reps) && set.reps >= 0)
         check(typeof set.done === 'boolean')
+        if (timedIds.has(entry.exerciseId)) check(isDuration(set.seconds) && set.weight === 0 && set.reps === 0)
+        else check(set.seconds === undefined)
       }
     }
   }
@@ -132,6 +137,7 @@ const isText = (value: unknown): value is string => typeof value === 'string'
 // Number.isFinite, because JSON.parse turns a huge number such as 1e999 into Infinity.
 const isNumber = (value: unknown): value is number => Number.isFinite(value)
 const isWhole = (value: unknown): value is number => Number.isInteger(value)
+const isDuration = (value: unknown) => isWhole(value) && value >= MIN_SECONDS && value <= MAX_SECONDS
 const isNote = (value: unknown) => value === undefined || (isText(value) && value.length <= NOTE_MAX)
 const isUnit = (value: unknown) => value === 'lb' || value === 'kg'
 

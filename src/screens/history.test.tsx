@@ -76,7 +76,7 @@ describe('history list', () => {
     expect(rows[1]).toHaveTextContent('1 set')
   })
 
-  it('shows no duration for a workout without a finish time', async () => {
+  it('shows only the date for a workout without a finish time', async () => {
     await put('a', 0, [['squat', [set(100, 5)]]])
     await db.workouts.update('a', { finishedAt: undefined })
     const user = await open('/history')
@@ -86,8 +86,8 @@ describe('history list', () => {
 
     await user.click(link)
     expect(await screen.findByText('100 lb × 5')).toBeVisible()
-    expect(screen.getByText((text) => text.startsWith(dateLabel(START)))).toBeVisible()
-    expect(screen.queryByText(/ min|·/)).not.toBeInTheDocument()
+    // The date alone: such a workout has no known start time either.
+    expect(screen.getByText((text) => text.startsWith(dateLabel(START)))).toHaveTextContent(/^\w+, \w+ \d+, \d+$/)
   })
 
   it('says what will appear when there is nothing yet', async () => {
@@ -257,6 +257,41 @@ describe('exercise detail', () => {
   })
 })
 
+describe('timed exercises', () => {
+  const hold = (seconds: number): SetEntry => ({ ...set(0, 0), seconds })
+
+  it('show durations in the workout, the best, the chart and recent sessions', async () => {
+    await put('a', 0, [['plank', [hold(60), hold(60), hold(45)]]])
+    await put('b', 7, [['plank', [hold(90), hold(47)]]])
+    const user = await open('/history/a')
+    const items = within(await screen.findByRole('region', { name: 'Plank' })).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['1:00', '1:00', '0:45'])
+
+    await user.click(screen.getByRole('link', { name: 'Plank' }))
+    const card = await best()
+    expect(within(card).getByText('1:30')).toBeVisible()
+    expect(card).toHaveTextContent(dateLabel(START + 7 * DAY))
+    expect(screen.getByRole('heading', { name: 'Longest time' })).toBeVisible()
+    expect(chart()).toHaveAccessibleName(/longest time.*first 1:00, latest 1:30/i)
+    const rows = within(screen.getByRole('list')).getAllByRole('link')
+    expect(rows.map((r) => r.textContent)).toEqual([
+      `${dateLabel(START + 7 * DAY)}1:30, 0:47`,
+      `${dateLabel(START)}1:00, 1:00, 0:45`,
+    ])
+  })
+
+  it('still show when the exercise is missing', async () => {
+    await put('a', 0, [
+      ['gone', [hold(60)]],
+      ['gone too', [set(135, 8)]],
+    ])
+    await open('/history/a')
+    expect(await screen.findAllByRole('region', { name: 'Unknown exercise' })).toHaveLength(2)
+    expect(screen.getByText('1:00')).toBeVisible()
+    expect(screen.getByText('135 lb × 8')).toBeVisible()
+  })
+})
+
 describe('ProgressChart', () => {
   const points = (values: number[], gaps = values.map((_, i) => i)) =>
     values.map((value, i) => ({ date: START + gaps[i] * DAY, value }))
@@ -277,6 +312,22 @@ describe('ProgressChart', () => {
   it('places points by date, not evenly', () => {
     const xs = linePoints(draw(points([1, 2, 3], [0, 1, 10]))).map(([x]) => x)
     expect(xs).toEqual([0, 10, 100])
+  })
+
+  it.each([
+    [[47, 95], ['0:40', '1:00', '1:20', '1:40']],
+    [[60, 90], ['1:00', '1:10', '1:20', '1:30']],
+    [[60, 150], ['1:00', '1:30', '2:00', '2:30']],
+    [[5, 3600], ['0:00', '20:00', '40:00', '60:00']],
+    [[60, 60], ['0:45', '1:00', '1:15']],
+    [[47, 47], ['0:45', '1:00']],
+    [[5, 5], ['0:00', '0:15']],
+  ])('labels times of %j seconds at round steps', (values, labels) => {
+    const { container } = render(<ProgressChart points={points(values)} measure="time" unit="lb" />)
+    expect([...container.querySelectorAll('.chart-tick')].map((t) => t.textContent)).toEqual(labels)
+    const ys = linePoints(container).map(([, y]) => y)
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(100)
   })
 
   it('keeps equal values level and inside the plot', () => {
