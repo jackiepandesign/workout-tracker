@@ -2,11 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type FormEvent } from 'react'
 import ExercisePicker from '../components/ExercisePicker'
 import { NoteField } from '../components/NoteField'
+import Question from '../components/Question'
 import { db } from '../data/db'
 import { deleteRoutine, newId, saveRoutine } from '../data/store'
 import { exerciseLabels } from '../domain/labels'
 import { cleanNote } from '../domain/workout'
-import { navigate } from '../router'
+import { navigate, useAskBeforeLeaving } from '../router'
 import type { Routine } from '../types'
 
 const MIN_SETS = 1
@@ -46,6 +47,24 @@ function RoutineForm({ saved }: { saved?: Routine }) {
   const [error, setError] = useState('')
   const [picking, setPicking] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  // Set while asking whether to discard the changes. The count makes the question come into view each time.
+  const [leaving, setLeaving] = useState<{ leave: () => void; count: number }>()
+
+  const draft: Routine = {
+    id: routineId,
+    name: name.trim(),
+    items: items.map(({ exerciseId, targetSets, note = '' }) => {
+      const cleaned = cleanNote(note)
+      return { exerciseId, targetSets, ...(cleaned && { note: cleaned }) }
+    }),
+  }
+  const draftText = JSON.stringify(draft)
+  const [unchangedText] = useState(draftText)
+  useAskBeforeLeaving(draftText !== unchangedText, (leave) => {
+    // The picker would cover the question.
+    setPicking(false)
+    setLeaving((last) => ({ leave, count: (last?.count ?? 0) + 1 }))
+  })
 
   const names = new Map(exercises?.map((e) => [e.id, e.name]))
 
@@ -80,29 +99,40 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (!name.trim()) return setError('Enter a name for the routine.')
+    if (!draft.name) return setError('Enter a name for the routine.')
     if (items.length === 0) return setError('Add at least one exercise.')
-    await saveRoutine({
-      id: routineId,
-      name: name.trim(),
-      items: items.map(({ exerciseId, targetSets, note = '' }) => {
-        const cleaned = cleanNote(note)
-        return { exerciseId, targetSets, ...(cleaned && { note: cleaned }) }
-      }),
-    })
-    navigate('/workout')
+    await leaveAfter(() => saveRoutine(draft), 'The routine could not be saved. Try again.')
   }
 
-  async function remove() {
-    await deleteRoutine(routineId)
-    navigate('/workout')
+  const remove = () => leaveAfter(() => deleteRoutine(routineId), 'The routine could not be deleted. Try again.')
+
+  async function leaveAfter(change: () => Promise<void>, failure: string) {
+    try {
+      await change()
+      navigate('/workout')
+    } catch (e) {
+      console.error(e)
+      setError(failure)
+    }
   }
 
   return (
     <>
-      <a className="btn btn-ghost back" href="#/workout">
-        Back
-      </a>
+      {leaving ? (
+        <Question
+          key={leaving.count}
+          text="Discard changes?"
+          confirm="Discard"
+          cancel="Keep editing"
+          danger
+          onConfirm={leaving.leave}
+          onCancel={() => setLeaving(undefined)}
+        />
+      ) : (
+        <a className="btn btn-ghost back" href="#/workout">
+          Back
+        </a>
+      )}
       <h1 className="page-title">{saved ? 'Edit routine' : 'New routine'}</h1>
       <form className="stack" onSubmit={save} noValidate>
         <label className="field">

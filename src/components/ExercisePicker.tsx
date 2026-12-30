@@ -4,6 +4,7 @@ import { db } from '../data/db'
 import { MUSCLE_GROUPS } from '../data/starterExercises'
 import { createExercise } from '../data/store'
 import type { Exercise } from '../types'
+import { useHoldUpdate } from '../updates'
 import { ignoreDoubleTap } from './doubleTap'
 
 function byMuscle(exercises: Exercise[]): [muscle: string, exercises: Exercise[]][] {
@@ -92,6 +93,7 @@ function NewExerciseForm({
   const [muscle, setMuscle] = useState<string>(MUSCLE_GROUPS[0])
   const [timed, setTimed] = useState(false)
   const [error, setError] = useState('')
+  useHoldUpdate(name.trim() !== '')
 
   async function submit(event: FormEvent) {
     event.preventDefault()

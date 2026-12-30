@@ -27,6 +27,10 @@ async function addToRoutine(user: ReturnType<typeof userEvent.setup>, name: stri
   await user.click(await within(picker).findByRole('button', { name }))
 }
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 describe('exercises screen', () => {
   it('searches by name', async () => {
     const user = await open('/exercises')
@@ -279,5 +283,119 @@ describe('routines', () => {
     await vi.waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Routine name' })).toHaveValue('Push day'),
     )
+  })
+})
+
+describe('leaving the routine editor', () => {
+  const name = () => screen.findByRole('textbox', { name: 'Routine name' })
+  const question = () => screen.findByRole('group', { name: 'Discard changes?' })
+
+  /** Opens the editor from the home screen, so that there is a screen to go back to. */
+  async function edit() {
+    await saveRoutine(pushDay)
+    const user = await open('/workout')
+    await user.click(await screen.findByRole('link', { name: 'Edit Push day' }))
+    await name()
+    return user
+  }
+
+  it.each(['Back', 'History'])('with changes asks first on %s', async (link) => {
+    const user = await edit()
+    await user.type(await name(), ' 2')
+    await user.click(screen.getByRole('link', { name: link }))
+    await question()
+    await user.click(await button('Keep editing'))
+    expect(await name()).toHaveValue('Push day 2')
+    expect(window.location.hash).toBe('#/routine/push')
+
+    await user.click(screen.getByRole('link', { name: link }))
+    await user.click(await button('Discard'))
+    await vi.waitFor(() => expect(window.location.hash).toBe(link === 'Back' ? '#/workout' : '#/history'))
+    expect(screen.queryByRole('textbox', { name: 'Routine name' })).not.toBeInTheDocument()
+    expect(await db.routines.get('push')).toEqual(pushDay)
+  })
+
+  it('with changes asks first on the browser\'s Back, every time', async () => {
+    const user = await edit()
+    await addToRoutine(user, 'Dip')
+    for (let i = 0; i < 2; i++) {
+      act(() => window.history.back())
+      await question()
+      await vi.waitFor(() => expect(window.location.hash).toBe('#/routine/push'))
+      expect(await button('Remove Dip')).toBeVisible()
+      await user.click(await button('Keep editing'))
+    }
+    act(() => window.history.back())
+    await question()
+    const back = vi.spyOn(window.history, 'back')
+    await user.dblClick(await button('Discard'))
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(await button('Start empty workout')).toBeVisible()
+    expect(window.location.hash).toBe('#/workout')
+  })
+
+  it.each([
+    ['nothing changed', async () => {}],
+    ['a change was undone', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await button('More sets for Bench press'))
+      await user.click(await button('Fewer sets for Bench press'))
+    }],
+  ])('leaves at once when %s', async (_, change) => {
+    const user = await edit()
+    await change(user)
+    await user.click(screen.getByRole('link', { name: 'Back' }))
+    expect(await button('Start empty workout')).toBeVisible()
+  })
+
+  it('does not ask after saving', async () => {
+    const user = await edit()
+    await user.type(await name(), ' 2')
+    await user.click(await button('Save routine'))
+    expect(await screen.findByRole('heading', { name: 'Push day 2' })).toBeVisible()
+  })
+})
+
+describe('a failed write', () => {
+  const failOnce = (table: { [K in 'put' | 'add' | 'delete']: unknown }, method: 'put' | 'add' | 'delete') => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(table as Record<typeof method, () => Promise<void>>, method).mockRejectedValueOnce(new Error('full'))
+  }
+
+  it.each(['Start empty workout', 'Start Push day'])('is reported on %s', async (name) => {
+    await saveRoutine(pushDay)
+    const user = await open('/workout')
+    failOnce(db.workouts, 'add')
+    await user.click(await button(name))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The workout could not be started. Try again.')
+    expect(window.location.hash).toBe('#/workout')
+
+    await user.click(await button(name))
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout/active'))
+  })
+
+  it('is reported on Save routine and keeps the draft', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/push')
+    await user.type(await screen.findByRole('textbox', { name: 'Routine name' }), ' 2')
+    failOnce(db.routines, 'put')
+    await user.click(await button('Save routine'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The routine could not be saved. Try again.')
+    expect(screen.getByRole('textbox', { name: 'Routine name' })).toHaveValue('Push day 2')
+
+    await user.click(await button('Save routine'))
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
+  })
+
+  it('is reported on Delete routine', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/push')
+    failOnce(db.routines, 'delete')
+    await user.click(await button('Delete routine'))
+    await user.click(await button('Yes, delete'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The routine could not be deleted. Try again.')
+
+    await user.click(await button('Yes, delete'))
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
+    expect(await db.routines.count()).toBe(0)
   })
 })

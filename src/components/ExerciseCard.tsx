@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { addSet, lastTime, removeExercise, removeSet } from '../data/store'
 import { plural } from '../domain/labels'
 import { convert } from '../domain/units'
 import { countSets, summarizeSets } from '../domain/workout'
 import type { SetEntry, Settings, StoredExercise, StoredSet, Unit } from '../types'
-import { ignoreDoubleTap } from './doubleTap'
+import { DOUBLE_TAP_MS, ignoreDoubleTap } from './doubleTap'
 import SavedNoteField from './NoteField'
 import Question from './Question'
 import { saveTyping } from './saveTyping'
@@ -46,7 +46,7 @@ export default function ExerciseCard({
   actions: Actions
   onSwap: () => void
 }) {
-  const { id, exerciseId, note, sets } = exercise
+  const { id, exerciseId, lastEntry, note, sets } = exercise
   const { unit } = settings
   // Read once, not live: history cannot change during a workout, and searching it on every tap would be slow.
   const [previous, setPrevious] = useState<Awaited<ReturnType<typeof lastTime>>>()
@@ -54,8 +54,8 @@ export default function ExerciseCard({
   const { done } = countSets([exercise])
 
   useEffect(() => {
-    lastTime(exerciseId).then(setPrevious)
-  }, [exerciseId])
+    lastTime(exerciseId, lastEntry).then(setPrevious)
+  }, [exerciseId, lastEntry])
 
   const removeThis = () => removeExercise(workoutId, id)
 
@@ -156,14 +156,30 @@ function SetRow({
   onRemove: () => void
 }) {
   const [done, setDone] = useSaved(set.done, onToggle)
+  const markedDoneAt = useRef(-Infinity)
+  const [confirming, setConfirming] = useState(false)
 
-  return (
+  function tapDone() {
+    const now = performance.now()
+    // The second tap of a double tap must not undo the first.
+    if (done && now - markedDoneAt.current <= DOUBLE_TAP_MS) return
+    if (!done) markedDoneAt.current = now
+    setConfirming(false)
+    setDone(!done)
+  }
+
+  const row = (
     <div className={`set-row${done ? ' set-row-done' : ''}${timed ? ' set-row-timed' : ''}`} role="group" aria-label={label}>
       <div className="set-side">
         <span className="set-number" aria-hidden="true">
           {number}
         </span>
-        <button type="button" className="btn btn-icon btn-ghost set-remove" aria-label={`Remove ${label}`} onClick={onRemove}>
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost set-remove"
+          aria-label={`Remove ${label}`}
+          onClick={() => (done ? setConfirming(true) : onRemove())}
+        >
           ×
         </button>
       </div>
@@ -202,7 +218,7 @@ function SetRow({
         className={done ? 'btn btn-primary set-done' : 'btn set-done'}
         aria-label={`Done, ${label}`}
         aria-pressed={done}
-        onClick={() => setDone(!done)}
+        onClick={tapDone}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -210,5 +226,24 @@ function SetRow({
         Done
       </button>
     </div>
+  )
+
+  return (
+    <>
+      {row}
+      {confirming && (
+        <Question
+          text={`Remove ${label}? It is done.`}
+          confirm="Yes, remove"
+          cancel="Keep set"
+          danger
+          onConfirm={() => {
+            setConfirming(false)
+            onRemove()
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
   )
 }

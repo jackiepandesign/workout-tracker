@@ -33,6 +33,11 @@ export interface StoredSet extends SetEntry {
 
 export interface StoredExercise extends WorkoutExercise {
   id: string
+  /**
+   * Only in the active workout, for an exercise that is in it more than once: which of last time's entries of the
+   * exercise it was filled in from, from 0. Missing means all of them.
+   */
+  lastEntry?: number
   sets: StoredSet[]
 }
 

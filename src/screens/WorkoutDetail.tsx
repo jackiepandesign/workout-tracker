@@ -4,7 +4,7 @@ import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { db } from '../data/db'
 import { deleteWorkout, readSettings } from '../data/store'
-import { dateLabel, durationLabel, exerciseLabels, setLabel, timeLabel, timeOfSet } from '../domain/labels'
+import { dateLabel, exerciseLabels, setLabel, timeLabel, timeOfSet, workoutDuration } from '../domain/labels'
 import { convert } from '../domain/units'
 import { isTimed } from '../domain/workout'
 import { navigate } from '../router'
@@ -51,6 +51,7 @@ export default function WorkoutDetail({ id }: { id: string }) {
     )
   }
 
+  const duration = workoutDuration(workout)
   const labels = exerciseLabels(
     workout.exercises.map((e) => e.exerciseId),
     new Map(Array.from(exercises.values(), (e) => [e.id, e.name])),
@@ -65,8 +66,8 @@ export default function WorkoutDetail({ id }: { id: string }) {
       <p className="muted">
         {dateLabel(workout.startedAt)}
         {/* A workout without a finish time was logged by date alone, so its start time says nothing. */}
-        {workout.finishedAt !== undefined &&
-          `, ${timeLabel(workout.startedAt)} · ${durationLabel(workout.finishedAt - workout.startedAt)}`}
+        {workout.finishedAt !== undefined && `, ${timeLabel(workout.startedAt)}`}
+        {duration && ` · ${duration}`}
       </p>
       {failed && <SaveError onDismiss={() => setFailed(false)} />}
       {workout.exercises.map((exercise, i) => (

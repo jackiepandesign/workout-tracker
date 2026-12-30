@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { clockLabel } from '../domain/labels'
 import { parseAmount, parseSeconds, step as stepBy } from '../domain/units'
 import { MAX_SECONDS, MIN_SECONDS } from '../domain/workout'
+import { isStillFocused } from './saveTyping'
 import { useOnLeave } from './useOnLeave'
 import { useSaved } from './useSaved'
 
@@ -35,13 +37,15 @@ export default function Stepper({
   // While typing a time, the caption shows how: phone keypads with digits have no colon.
   const [focused, setFocused] = useState(false)
 
-  /** The typed number, or the current one if nothing usable was typed. */
-  function entered(): number {
-    if (draft === undefined) return current
+  /** The typed number; undefined if nothing usable was typed. */
+  function typedNumber(): number | undefined {
+    if (draft === undefined) return undefined
     const typed = time ? parseSeconds(draft) : parseAmount(draft)
-    if (typed === null || (whole && !Number.isInteger(typed)) || (time && clampTime(typed) !== typed)) return current
+    if (typed === null || (whole && !Number.isInteger(typed)) || (time && clampTime(typed) !== typed)) return undefined
     return typed
   }
+
+  const entered = () => typedNumber() ?? current
 
   function commit(next: number) {
     setDraft(undefined)
@@ -51,6 +55,18 @@ export default function Stepper({
   function stepTo(delta: number) {
     const next = stepBy(entered(), delta)
     commit(time ? clampTime(next) : next)
+  }
+
+  /** Saves on leaving the app, and leaves the text as it was typed, so that typing can go on. */
+  function saveAndStay(input: HTMLInputElement) {
+    const typed = typedNumber()
+    if (typed !== undefined) {
+      if (typed !== current) change(typed)
+    } else if (draft !== undefined) {
+      // Shows the old number at once and selects it, so that typing replaces it.
+      flushSync(() => setDraft(undefined))
+      input.select()
+    }
   }
 
   useOnLeave(() => commit(entered()))
@@ -77,12 +93,13 @@ export default function Stepper({
           aria-label={label[0].toUpperCase() + label.slice(1)}
           value={draft ?? (time ? clockLabel(current) : String(current))}
           onChange={(e) => setDraft(e.target.value)}
-          // Typing replaces the number instead of adding digits to it.
+          // Typing replaces the number instead of adding digits to it, except on return to a half-typed one.
           onFocus={(e) => {
-            e.target.select()
+            if (draft === undefined) e.target.select()
             setFocused(true)
           }}
-          onBlur={() => {
+          onBlur={(e) => {
+            if (isStillFocused(e)) return saveAndStay(e.currentTarget)
             setFocused(false)
             commit(entered())
           }}

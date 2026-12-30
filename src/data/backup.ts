@@ -104,6 +104,7 @@ export function parseBackup(json: string): Backup {
       addId(entryIds, entry.id)
       check(knownExercise(entry.exerciseId))
       check(isNote(entry.note))
+      check(entry.lastEntry === undefined || (isWhole(entry.lastEntry) && entry.lastEntry >= 0))
       for (const set of list(entry.sets)) {
         addId(setIds, set.id)
         check(isNumber(set.weight) && set.weight >= 0)

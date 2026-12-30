@@ -2,12 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ensureSeeded } from './data/store'
+import { saveCutOffEdits } from './data/unsavedEdits'
 import './styles.css'
 import { watchForUpdates } from './updates'
 
 const root = createRoot(document.getElementById('root')!)
 
-ensureSeeded().then(
+ensureSeeded().then(saveCutOffEdits).then(
   () => {
     root.render(
       <StrictMode>

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type ReactNode } from 'react'
 import RestTimer from './components/RestTimer'
 import SaveError from './components/SaveError'
+import { useSaveTypingOnHide } from './components/saveTyping'
 import UpdateMessage from './components/UpdateMessage'
 import { activeWorkout, setRest } from './data/store'
 import { useRoute } from './router'
@@ -52,6 +53,8 @@ export default function App() {
       return false
     }
   }
+
+  useSaveTypingOnHide()
 
   const logging = section === 'workout' && id === 'active'
 

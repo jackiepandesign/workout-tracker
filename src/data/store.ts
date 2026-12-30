@@ -1,4 +1,4 @@
-import type { Routine, SetEntry, Settings, StoredSet, StoredWorkout } from '../types'
+import type { Routine, SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout } from '../types'
 import { cleanNote, countSets, finishWorkout, isTimed, joinNotes, prefillSets } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
@@ -36,20 +36,27 @@ export function saveSettings(patch: Partial<Settings>): Promise<void> {
   })
 }
 
-/** The exercise's sets and different notes in the latest finished workout that has it. */
-export async function lastTime(exerciseId: string): Promise<{ sets: SetEntry[]; notes: string } | undefined> {
+/**
+ * The exercise's sets and different notes in the latest finished workout that has it: of one of its entries there,
+ * counted from 0, or of all when none is given or there are not that many.
+ */
+export async function lastTime(
+  exerciseId: string,
+  entry?: number,
+): Promise<{ sets: SetEntry[]; notes: string } | undefined> {
   const last = await db.workouts
     .orderBy('startedAt')
     .reverse()
     .filter((w) => w.status === 'finished' && w.exercises.some((e) => e.exerciseId === exerciseId))
     .first()
   if (!last) return undefined
-  const exercises = last.exercises.filter((e) => e.exerciseId === exerciseId)
+  const all = last.exercises.filter((e) => e.exerciseId === exerciseId)
+  const exercises = entry !== undefined && all[entry] ? [all[entry]] : all
   return { sets: exercises.flatMap((e) => e.sets), notes: joinNotes(exercises) }
 }
 
-export async function previousSets(exerciseId: string): Promise<SetEntry[] | undefined> {
-  return (await lastTime(exerciseId))?.sets
+export async function previousSets(exerciseId: string, entry?: number): Promise<SetEntry[] | undefined> {
+  return (await lastTime(exerciseId, entry))?.sets
 }
 
 /** There is at most one. */
@@ -57,10 +64,25 @@ export function activeWorkout(): Promise<StoredWorkout | undefined> {
   return db.workouts.where('status').equals('active').first()
 }
 
-async function prefilled(exerciseId: string, count: number): Promise<StoredSet[]> {
+async function prefilled(exerciseId: string, count: number, lastEntry?: number): Promise<StoredSet[]> {
   const { unit } = await readSettings()
   const timed = isTimed(await db.exercises.get(exerciseId), [])
-  return prefillSets(await previousSets(exerciseId), count, unit, timed).map((set) => ({ ...set, id: newId() }))
+  return prefillSets(await previousSets(exerciseId, lastEntry), count, unit, timed).map((set) => ({ ...set, id: newId() }))
+}
+
+/** A new exercise for the workout. The ids are those of all its exercises, with the new one at index. */
+async function newExercise(exerciseIds: string[], index: number, count: number, note?: string): Promise<StoredExercise> {
+  const exerciseId = exerciseIds[index]
+  const isSame = (id: string) => id === exerciseId
+  // An exercise that is there once takes all of last time's sets, however they were split up.
+  const lastEntry = exerciseIds.filter(isSame).length > 1 ? exerciseIds.slice(0, index).filter(isSame).length : undefined
+  return {
+    id: newId(),
+    exerciseId,
+    ...(lastEntry !== undefined && { lastEntry }),
+    ...(note && { note }),
+    sets: await prefilled(exerciseId, count, lastEntry),
+  }
 }
 
 export function startWorkout(routineId?: string): Promise<string> {
@@ -75,14 +97,11 @@ export function startWorkout(routineId?: string): Promise<string> {
       if (!routine) throw new Error('Routine not found')
     }
 
-    const exercises = []
-    for (const { exerciseId, targetSets, note } of routine?.items ?? []) {
-      exercises.push({
-        id: newId(),
-        exerciseId,
-        ...(note && { note }),
-        sets: await prefilled(exerciseId, targetSets),
-      })
+    const items = routine?.items ?? []
+    const ids = items.map((item) => item.exerciseId)
+    const exercises: StoredExercise[] = []
+    for (const [i, { targetSets, note }] of items.entries()) {
+      exercises.push(await newExercise(ids, i, targetSets, note))
     }
 
     const workout: StoredWorkout = {
@@ -109,7 +128,8 @@ function editActive(workoutId: string, edit: (w: StoredWorkout) => void | Promis
 
 export function addExercise(workoutId: string, exerciseId: string): Promise<void> {
   return editActive(workoutId, async (w) => {
-    w.exercises.push({ id: newId(), exerciseId, sets: await prefilled(exerciseId, DEFAULT_SET_COUNT) })
+    const ids = [...w.exercises.map((e) => e.exerciseId), exerciseId]
+    w.exercises.push(await newExercise(ids, ids.length - 1, DEFAULT_SET_COUNT))
   })
 }
 
@@ -123,7 +143,8 @@ export function swapExercise(workoutId: string, workoutExerciseId: string, exerc
     const old = w.exercises[index]
     if (!old || old.exerciseId === exerciseId) return
     const { done, notDone } = countSets([old])
-    const next = { id: newId(), exerciseId, sets: await prefilled(exerciseId, Math.max(notDone, 1)) }
+    const ids = w.exercises.map((e, i) => (i === index ? exerciseId : e.exerciseId))
+    const next = await newExercise(ids, index, Math.max(notDone, 1))
     const kept = done > 0 ? [{ ...old, sets: old.sets.filter((s) => s.done) }] : []
     w.exercises.splice(index, 1, ...kept, next)
   })
@@ -153,7 +174,7 @@ export function addSet(workoutId: string, id: string): Promise<void> {
     const exercise = w.exercises.find((e) => e.id === id)
     if (!exercise) return
     const last = exercise.sets.at(-1)
-    const next = last ? [{ ...last, id: newId(), done: false }] : await prefilled(exercise.exerciseId, 1)
+    const next = last ? [{ ...last, id: newId(), done: false }] : await prefilled(exercise.exerciseId, 1, exercise.lastEntry)
     exercise.sets.push(...next)
   })
 }
@@ -187,6 +208,7 @@ export function finish(workoutId: string): Promise<boolean> {
     if (workout.status === 'finished') return true
     const finished = finishWorkout(workout, Date.now())
     if (!finished) return false
+    for (const exercise of finished.exercises) delete exercise.lastEntry
     await db.workouts.put(finished)
     return true
   })

@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
+import { allSaved } from '../components/useSaved'
 import { db } from '../data/db'
-import { ensureSeeded, saveSettings } from '../data/store'
+import { ensureSeeded, saveRoutine, saveSettings, startWorkout } from '../data/store'
 import type { SetEntry, Unit, WorkoutExercise } from '../types'
 
 const NOW = new Date('2026-12-30T10:00:00Z').getTime()
@@ -233,9 +234,31 @@ describe('sets', () => {
     const user = await open()
     await user.click(await button('Add set to Bench press'))
     await row('Bench press set 3')
-    await user.click(await button('Remove Bench press set 1'))
+    await user.click(await button('Remove Bench press set 2'))
 
-    await waitFor(async () => expect((await storedSets())[0]).toEqual([set(145, 5), set(145, 5)]))
+    await waitFor(async () => expect((await storedSets())[0]).toEqual([set(135, 8, true), set(145, 5)]))
+  })
+
+  it('asks before removing a done set', async () => {
+    await putActive([bench(set(135, 8, true), set(145, 5))])
+    const user = await open()
+    await user.click(await button('Remove Bench press set 1'))
+    expect(await screen.findByText('Remove Bench press set 1? It is done.')).toBeVisible()
+    await user.click(await button('Keep set'))
+    await settle()
+    expect((await storedSets())[0]).toHaveLength(2)
+
+    await user.click(await button('Remove Bench press set 1'))
+    await user.click(await button('Yes, remove'))
+    await waitFor(async () => expect((await storedSets())[0]).toEqual([set(145, 5)]))
+  })
+
+  it('takes the question back when the set is no longer done', async () => {
+    await putActive([bench(set(135, 8, true))])
+    const user = await open()
+    await user.click(await button('Remove Bench press set 1'))
+    await user.click((await benchRow()).done)
+    expect(screen.queryByText(/It is done/)).not.toBeInTheDocument()
   })
 })
 
@@ -264,6 +287,26 @@ describe('last time', () => {
     await putActive([bench(set(135, 8))])
     await open()
     expect(await screen.findByText('last (wide grip, paused): 135 × 8, 7, 6, 5')).toBeVisible()
+  })
+
+  it('shows each entry of a repeated exercise the sets it was filled in from, also after a removal', async () => {
+    await putFinished('older', NOW - 1000, [
+      { ...bench(set(135, 8, true)), note: 'wide grip' },
+      { ...bench(set(95, 12, true)), note: 'close grip' },
+    ])
+    const item = { exerciseId: 'bench-press', targetSets: 1 }
+    await saveRoutine({ id: 'push', name: 'Push day', items: [item, item] })
+    await startWorkout('push')
+    const user = await open()
+    expect(await screen.findByText('last (wide grip): 135 × 8')).toBeVisible()
+    expect(await screen.findByText('last (close grip): 95 × 12')).toBeVisible()
+
+    await user.click(await button('Remove Bench press'))
+    await waitFor(() => expect(screen.queryByText(/wide grip/)).not.toBeInTheDocument())
+    cleanup()
+    await open()
+    expect(await screen.findByText('last (close grip): 95 × 12')).toBeVisible()
+    expect((await benchRow()).weight).toHaveValue('95')
   })
 
   it('shows nothing without history', async () => {
@@ -315,6 +358,17 @@ describe('rest timer', () => {
     await user.click(await button('Skip rest'))
     expect(screen.queryByRole('region', { name: 'Rest timer' })).not.toBeInTheDocument()
     await waitFor(async () => expect(await stored()).not.toHaveProperty('restEndsAt'))
+  })
+
+  it.each([/15 seconds less/, /15 seconds more/, 'Skip rest'])('lets the beep sound after a tap on %s', async (name) => {
+    const resume = vi.fn(async () => {})
+    vi.stubGlobal('AudioContext', class { resume = resume })
+    // Loaded afresh, because the app makes only one AudioContext.
+    vi.resetModules()
+    const { default: Timer } = await import('../components/RestTimer')
+    render(<Timer endsAt={NOW + 60_000} onChange={async () => true} />)
+    fireEvent.click(await button(name))
+    await waitFor(() => expect(resume).toHaveBeenCalled())
   })
 
   it('beeps once when the rest ends, on any tab, and stays until dismissed', async () => {
@@ -850,17 +904,30 @@ describe('taps that come faster than the screen updates', () => {
     expect(await storedSets()).toEqual([[set(205, 8)]])
   })
 
-  it('undoes Done on a quick second tap', async () => {
+  it('keeps a set done on a double tap and undoes it on a later tap', async () => {
     await putActive([bench(set(135, 8))])
     await open()
     const { done } = await benchRow()
     fireEvent.click(done)
+    fireEvent.click(done)
     expect(done).toHaveAttribute('aria-pressed', 'true')
+    await settle()
+    expect(done).toHaveAttribute('aria-pressed', 'true')
+    expect(await storedSet()).toEqual(set(135, 8, true))
+
     fireEvent.click(done)
     expect(done).toHaveAttribute('aria-pressed', 'false')
-    await settle()
-    expect(done).toHaveAttribute('aria-pressed', 'false')
-    expect(await storedSet()).toEqual(set(135, 8))
+    await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8)))
+    // The wait is only for undoing: marking it done again counts at once.
+    fireEvent.click(done)
+    await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8, true)))
+  })
+
+  it('counts quick Done taps on different sets', async () => {
+    await putActive([bench(set(135, 8), set(135, 8), set(135, 8))])
+    await open()
+    for (const n of [1, 2, 3]) fireEvent.click((await benchRow(n)).done)
+    await waitFor(async () => expect((await storedSets())[0].every((s) => s.done)).toBe(true))
   })
 })
 
@@ -948,6 +1015,94 @@ describe('failed saves', () => {
     fireEvent.click(more)
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     await waitFor(async () => expect((await stored()).restEndsAt).toBe(NOW + 75_000))
+  })
+})
+
+describe('allSaved', () => {
+  const pickDip = async () =>
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Dip' }))
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['adding a set', async () => fireEvent.click(await button('Add set to Bench press'))],
+    ['removing a set', async () => fireEvent.click(await button('Remove Bench press set 1'))],
+    ['removing an exercise', async () => fireEvent.click(await button('Remove Bench press'))],
+    ['adding an exercise', async () => {
+      fireEvent.click(await button('Add exercise'))
+      await pickDip()
+    }],
+    ['swapping an exercise', async () => {
+      fireEvent.click(await button('Swap Bench press'))
+      await pickDip()
+    }],
+  ])('waits for %s and reports a failure', async (_, change) => {
+    await putActive([bench(set(135, 8), set(135, 8))])
+    await open()
+    await benchRow()
+    const before = await stored()
+    failNextSave()
+    await change()
+    expect(await allSaved()).toBe(false)
+    expect(await stored()).toEqual(before)
+
+    await settle()
+    await change()
+    expect(await allSaved()).toBe(true)
+    expect(await stored()).not.toEqual(before)
+  })
+})
+
+describe('leaving the app while typing', () => {
+  function hide(event: 'visibilitychange' | 'pagehide' = 'visibilitychange') {
+    if (event === 'pagehide') return fireEvent(window, new Event('pagehide'))
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+  }
+
+  it.each(['visibilitychange', 'pagehide'] as const)('saves a number on %s and lets typing go on', async (event) => {
+    await putActive([bench(set(135, 8))])
+    const user = await open()
+    const { weight } = await benchRow()
+    await user.click(weight)
+    await user.keyboard('62.')
+    hide(event)
+    await waitFor(async () => expect((await storedSet()).weight).toBe(62))
+    await settle()
+    expect(weight).toHaveFocus()
+
+    // Some browsers report the focus again on return. It must not select what was typed.
+    fireEvent.focus(weight)
+    await user.keyboard('5')
+    expect(weight).toHaveValue('62.5')
+    await user.keyboard('{Enter}')
+    await waitFor(async () => expect((await storedSet()).weight).toBe(62.5))
+  })
+
+  it('discards a number that is not valid, and the next typing replaces the old one', async () => {
+    await putActive([bench(set(135, 8))])
+    const user = await open()
+    const { weight } = await benchRow()
+    await user.clear(weight)
+    hide()
+    expect(weight).toHaveValue('135')
+    await settle()
+    expect(await storedSet()).toEqual(set(135, 8))
+    await user.keyboard('150{Enter}')
+    await waitFor(async () => expect((await storedSet()).weight).toBe(150))
+  })
+
+  it('saves a note and lets typing go on', async () => {
+    await putActive([bench(set(135, 8))])
+    const user = await open()
+    await user.click(await button('Add note to Bench press'))
+    // Not closed while it is still empty.
+    hide()
+    await user.keyboard('wide ')
+    hide()
+    await waitFor(async () => expect((await stored()).exercises[0].note).toBe('wide'))
+    await user.keyboard('grip{Enter}')
+    await waitFor(async () => expect((await stored()).exercises[0].note).toBe('wide grip'))
   })
 })
 

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { saveTyping } from './components/saveTyping'
 import { allSaved } from './components/useSaved'
 
@@ -6,11 +6,17 @@ const ACTIVATE_WITHIN_MS = 3000
 
 // A new version is installed and waits for a reload, and the user has not dismissed it.
 let offered = false
+// How many forms hold text that a reload would lose.
+let unsavedForms = 0
 const listeners = new Set<() => void>()
+
+function notify() {
+  for (const listener of listeners) listener()
+}
 
 function offer(value: boolean) {
   offered = value
-  for (const listener of listeners) listener()
+  notify()
 }
 
 function subscribe(listener: () => void) {
@@ -18,7 +24,20 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-export const useUpdateOffered = () => useSyncExternalStore(subscribe, () => offered)
+export const useUpdateOffered = () => useSyncExternalStore(subscribe, () => offered && unsavedForms === 0)
+
+/** Offers no update while active, because a reload would lose what is in the form. */
+export function useHoldUpdate(active: boolean) {
+  useEffect(() => {
+    if (!active) return
+    unsavedForms++
+    notify()
+    return () => {
+      unsavedForms--
+      notify()
+    }
+  }, [active])
+}
 
 export const dismissUpdate = () => offer(false)
 

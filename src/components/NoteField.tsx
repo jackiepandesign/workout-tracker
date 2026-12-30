@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { cleanNote, NOTE_MAX } from '../domain/workout'
+import { isStillFocused } from './saveTyping'
 import { useOnLeave } from './useOnLeave'
 import { useSaved } from './useSaved'
 
@@ -14,7 +15,8 @@ export function NoteField({
   exercise: string
   value: string
   onChange: (value: string) => void
-  onBlur?: () => void
+  /** With stay, the app was left and not the field. */
+  onBlur?: (stay: boolean) => void
 }) {
   // Keeps the field while it is being cleared or not yet filled in.
   const [editing, setEditing] = useState(false)
@@ -46,9 +48,10 @@ export function NoteField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setEditing(true)}
-        onBlur={() => {
-          setEditing(false)
-          onBlur?.()
+        onBlur={(e) => {
+          const stay = isStillFocused(e)
+          if (!stay) setEditing(false)
+          onBlur?.(stay)
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -75,9 +78,9 @@ export default function SavedNoteField({
   // What is being typed; undefined when nothing is.
   const [draft, setDraft] = useState<string>()
 
-  function commit() {
+  function commit(stay = false) {
     if (draft === undefined) return
-    setDraft(undefined)
+    if (!stay) setDraft(undefined)
     const typed = cleanNote(draft)
     if (typed !== current) change(typed)
   }

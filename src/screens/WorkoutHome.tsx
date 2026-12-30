@@ -1,23 +1,34 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useState } from 'react'
+import SaveError from '../components/SaveError'
 import { db } from '../data/db'
 import { startWorkout } from '../data/store'
 import { navigate } from '../router'
 
-async function start(routineId?: string) {
-  await startWorkout(routineId)
-  navigate('/workout/active')
-}
-
 export default function WorkoutHome() {
+  const [failed, setFailed] = useState(false)
   const data = useLiveQuery(async () => ({
     active: await db.workouts.where('status').equals('active').first(),
     routines: (await db.routines.toArray()).sort((a, b) => a.name.localeCompare(b.name)),
     names: new Map((await db.exercises.toArray()).map((e) => [e.id, e.name])),
   }))
 
+  async function start(routineId?: string) {
+    try {
+      await startWorkout(routineId)
+      navigate('/workout/active')
+    } catch (e) {
+      console.error(e)
+      setFailed(true)
+    }
+  }
+
   return (
     <>
       <h1 className="page-title">Workout</h1>
+      {failed && (
+        <SaveError text="The workout could not be started. Try again." onDismiss={() => setFailed(false)} />
+      )}
       {/* Nothing until loaded, so that Start never flashes up during an active workout. */}
       {data && (
         <>

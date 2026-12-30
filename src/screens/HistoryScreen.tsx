@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../data/db'
-import { dateLabel, durationLabel, plural } from '../domain/labels'
+import { dateLabel, plural, workoutDuration } from '../domain/labels'
 
 export default function HistoryScreen() {
   // Newest first.
@@ -26,8 +26,9 @@ export default function HistoryScreen() {
                 <span className="list-title">{w.name}</span>
                 <span className="muted">{dateLabel(w.startedAt)}</span>
                 <span className="muted">
-                  {w.finishedAt !== undefined && `${durationLabel(w.finishedAt - w.startedAt)} · `}
-                  {plural(w.exercises.flatMap((e) => e.sets).length, 'set', 'sets')}
+                  {[workoutDuration(w), plural(w.exercises.flatMap((e) => e.sets).length, 'set', 'sets')]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </a>
             </li>

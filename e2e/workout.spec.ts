@@ -182,6 +182,91 @@ test('keeps a routine workout through a reload and shows it in History', async (
   await expect(page.getByText('135 lb × 8')).toBeVisible()
 })
 
+test('stores a number and a note being typed when the app is hidden, and typing can go on', async ({ page }) => {
+  await page.goto('./')
+  await startWith(page, 'Bench press')
+  const weight = field(page, 'Weight, Bench press set 1')
+  const hide = () =>
+    page.evaluate(() => {
+      const report = (state: string) => {
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      report('hidden')
+      report('visible')
+    })
+  const stored = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) => {
+          const opening = indexedDB.open('workout-tracker')
+          opening.onsuccess = () => {
+            const reading = opening.result.transaction('workouts').objectStore('workouts').getAll()
+            reading.onsuccess = () => {
+              opening.result.close()
+              const [exercise] = reading.result[0].exercises
+              done([exercise.sets[0].weight, exercise.note])
+            }
+          }
+        }),
+    )
+
+  await weight.click()
+  await page.keyboard.type('62.')
+  await hide()
+  await expect.poll(stored).toEqual([62, undefined])
+  await expect(weight).toBeFocused()
+  await page.keyboard.type('5')
+  await expect(weight).toHaveValue('62.5')
+
+  await button(page, 'Add note to Bench press').click()
+  await page.keyboard.type('wide ')
+  await hide()
+  await expect.poll(stored).toEqual([62.5, 'wide'])
+  await page.keyboard.type('grip')
+  await hide()
+  await expect.poll(stored).toEqual([62.5, 'wide grip'])
+})
+
+test('stores what is being typed when the page is reloaded', async ({ page }) => {
+  await page.goto('./')
+  await startWith(page, 'Bench press')
+  await field(page, 'Weight, Bench press set 1').fill('145')
+  await page.reload()
+  await expect(field(page, 'Weight, Bench press set 1')).toHaveValue('145')
+
+  await button(page, 'Add note to Bench press').click()
+  await field(page, 'Note for Bench press').fill('wide grip')
+  await page.reload()
+  await expect(field(page, 'Note for Bench press')).toHaveValue('wide grip')
+
+  await field(page, 'Weight, Bench press set 1').fill('')
+  await page.reload()
+  await expect(field(page, 'Weight, Bench press set 1')).toHaveValue('145')
+})
+
+test('asks before the browser goes back from a changed routine', async ({ page }) => {
+  await page.goto('./')
+  await page.getByRole('link', { name: 'New routine' }).click()
+  await field(page, 'Routine name').fill('Push day')
+  await page.evaluate(() => history.back())
+  await button(page, 'Keep editing').click()
+  await expect(field(page, 'Routine name')).toHaveValue('Push day')
+  expect(page.url()).toMatch(/#\/routine\/new$/)
+
+  // Asks again also when the first question was not answered, and with the picker open.
+  await button(page, 'Add exercise').click()
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => history.back())
+    await expect(button(page, 'Keep editing')).toBeFocused()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(page).toHaveURL(/#\/routine\/new$/)
+  }
+  await button(page, 'Discard').click()
+  await expect(heading(page, 'Workout')).toBeVisible()
+  await expect(page).toHaveURL(/#\/workout$|\/$/)
+})
+
 async function logSetAcrossReloads(page: Page) {
   await expect(field(page, 'Weight, Squat set 1')).toBeVisible()
   await type(page, 'Weight, Squat set 1', '185')
@@ -327,6 +412,21 @@ test.describe('a new version', () => {
     await page.getByRole('link', { name: 'Back' }).click()
     await expect(updateMessage(page)).toBeVisible()
   })
+
+  test('is not offered while the New exercise form holds text', async ({ page }) => {
+    await page.goto(`${server.url}#/exercises`)
+    server.publishNewVersion()
+    await returnToApp(page)
+    await expect(updateMessage(page)).toBeVisible()
+    // By key, because a tap here can count as the second of a double tap on the picker, which is ignored.
+    await button(page, 'New exercise').press('Enter')
+    await expect(field(page, 'Exercise name')).toBeVisible()
+    await expect(updateMessage(page)).toBeVisible()
+    await field(page, 'Exercise name').fill('Sled push')
+    await expect(updateMessage(page)).toBeHidden()
+    await button(page, 'Cancel').click()
+    await expect(updateMessage(page)).toBeVisible()
+  })
 })
 
 test('swaps an exercise mid-workout and keeps its done sets', async ({ page }) => {
@@ -421,6 +521,11 @@ for (const width of [320, 390]) {
       await check('routine')
       await button(page, 'Add note to Plank').click()
       await check('routine, note')
+      await button(page, 'Fewer sets for Plank').click()
+      await page.getByRole('link', { name: 'Back' }).click()
+      await expect(button(page, 'Keep editing')).toBeVisible()
+      await check('routine, discard question')
+      await button(page, 'Keep editing').click()
       await button(page, 'Delete routine').click()
       await check('routine, delete question')
       await button(page, 'Add exercise').click()
@@ -429,6 +534,10 @@ for (const width of [320, 390]) {
       await button(page, 'New exercise').click()
       await expect(page.getByRole('checkbox', { name: 'Timed' })).toBeVisible()
       await check('picker, new exercise')
+      await button(page, 'Cancel').click()
+      await button(page, 'Close').click()
+      await page.getByRole('link', { name: 'Back' }).click()
+      await button(page, 'Discard').click()
       await page.goto('./#/routine/new')
       await expect(heading(page, 'New routine')).toBeVisible()
       await button(page, 'Save routine').click()
@@ -475,6 +584,10 @@ for (const width of [320, 390]) {
       await check('logging, resting')
       await button(page, 'Add note to Plank').click()
       await check('logging, note')
+      await button(page, `Remove ${LONG_NAME} set 1`).click()
+      await expect(button(page, 'Keep set')).toBeVisible()
+      await check('logging, remove set question')
+      await button(page, 'Keep set').click()
       await button(page, `Remove ${LONG_NAME}`).click()
       await expect(button(page, 'Yes, remove')).toBeVisible()
       await check('logging, remove question')

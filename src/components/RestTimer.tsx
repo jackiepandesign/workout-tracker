@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
 import { clockLabel } from '../domain/labels'
-import { beep } from './beep'
+import { beep, unlockBeep } from './beep'
 import { useSaved } from './useSaved'
 
 const TICK_MS = 250
@@ -33,6 +33,12 @@ export default function RestTimer({
     }
   }, [running])
 
+  /** After a reload, this may be the first tap that can allow the beep. */
+  function adjust(next?: number) {
+    unlockBeep()
+    change(next)
+  }
+
   const wasRunning = useRef(false)
   useEffect(() => {
     if (wasRunning.current && !running && end !== undefined && Date.now() - end < BEEP_WITHIN_MS) beep()
@@ -58,7 +64,7 @@ export default function RestTimer({
               type="button"
               className="btn"
               aria-label="15 seconds less rest"
-              onClick={() => change(Math.max(Date.now(), end - ADJUST_MS))}
+              onClick={() => adjust(Math.max(Date.now(), end - ADJUST_MS))}
             >
               −15 s
             </button>
@@ -66,11 +72,11 @@ export default function RestTimer({
               type="button"
               className="btn"
               aria-label="15 seconds more rest"
-              onClick={() => change(end + ADJUST_MS)}
+              onClick={() => adjust(end + ADJUST_MS)}
             >
               +15 s
             </button>
-            <button type="button" className="btn" aria-label="Skip rest" onClick={() => change(undefined)}>
+            <button type="button" className="btn" aria-label="Skip rest" onClick={() => adjust()}>
               Skip
             </button>
           </>

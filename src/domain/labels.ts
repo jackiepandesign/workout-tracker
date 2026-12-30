@@ -1,4 +1,4 @@
-import type { SetEntry, Unit } from '../types'
+import type { SetEntry, Unit, Workout } from '../types'
 import type { Measure } from './stats'
 import { convert } from './units'
 
@@ -51,6 +51,14 @@ export function durationLabel(ms: number): string {
   const hours = Math.floor(minutes / 60)
   if (hours === 0) return `${minutes} min`
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`
+}
+
+const LONGEST_WORKOUT_MS = 6 * 60 * 60_000
+
+/** How long a finished workout took; undefined if unknown, or so long that it must have been left open. */
+export function workoutDuration({ startedAt, finishedAt }: Workout): string | undefined {
+  if (finishedAt === undefined || finishedAt - startedAt > LONGEST_WORKOUT_MS) return undefined
+  return durationLabel(finishedAt - startedAt)
 }
 
 /** Seconds as m:ss, such as "1:30". */

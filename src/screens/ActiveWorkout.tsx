@@ -7,6 +7,7 @@ import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { saveTyping } from '../components/saveTyping'
+import { trackSave } from '../components/useSaved'
 import { db } from '../data/db'
 import {
   activeWorkout,
@@ -14,11 +15,11 @@ import {
   deleteWorkout,
   finish,
   readSettings,
-  setNote,
   setRest,
   swapExercise,
   updateSet,
 } from '../data/store'
+import { rememberEdit, type Edit } from '../data/unsavedEdits'
 import { exerciseLabels, plural } from '../domain/labels'
 import { countSets, isTimed } from '../domain/workout'
 import { navigate } from '../router'
@@ -87,10 +88,12 @@ function Logger({
         return false
       },
     )
-    return saved.current
+    return trackSave(saved.current)
   }
 
-  function saveEdit(key: string, change: () => Promise<void>) {
+  function saveEdit(key: string, edit: Edit) {
+    // At once, and not when its turn comes, because the page may be closing.
+    const change = rememberEdit(edit)
     return save(key, async () => {
       failedEdits.current.add(key)
       await change()
@@ -99,9 +102,10 @@ function Logger({
   }
 
   const editSet: Actions['editSet'] = (setId, patch) =>
-    saveEdit(`${setId} ${Object.keys(patch)}`, () => updateSet(workout.id, setId, patch))
+    saveEdit(`${setId} ${Object.keys(patch)}`, { workoutId: workout.id, id: setId, set: patch })
 
-  const editNote: Actions['editNote'] = (id, note) => saveEdit(`${id} note`, () => setNote(workout.id, id, note))
+  const editNote: Actions['editNote'] = (id, note) =>
+    saveEdit(`${id} note`, { workoutId: workout.id, id, note })
 
   /**
    * True if an edit has failed, of one set or of any. Asking clears it: the action is held back once, and with

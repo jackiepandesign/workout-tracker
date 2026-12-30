@@ -308,6 +308,56 @@ describe('previous sets', () => {
   })
 })
 
+describe('an exercise that appeared more than once last time', () => {
+  const lift = (id: string, exerciseId: string, ...weights: number[]) => ({
+    id,
+    exerciseId,
+    sets: weights.map((weight, i) => ({ id: `${id}-${i}`, weight, unit: 'lb' as const, reps: 8, done: true })),
+  })
+  const weights = async (id: string) => (await workout(id)).exercises.map((e) => e.sets.map((s) => s.weight))
+  const bench = { exerciseId: 'bench-press', targetSets: 2 }
+  const start = async (...items: { exerciseId: string; targetSets: number }[]) => {
+    await saveRoutine({ id: 'push', name: 'Push day', items })
+    return startWorkout('push')
+  }
+
+  beforeEach(async () => {
+    await db.workouts.add({
+      id: 'last',
+      name: 'Old',
+      status: 'finished',
+      startedAt: 1000,
+      finishedAt: 2000,
+      exercises: [lift('a', 'bench-press', 135, 145), lift('b', 'dip', 0), lift('c', 'bench-press', 95)],
+    })
+  })
+
+  it('fills each entry in from the same entry last time, and a further one from all sets', async () => {
+    const id = await start(bench, { exerciseId: 'dip', targetSets: 1 }, bench, { ...bench, targetSets: 3 })
+    expect(await weights(id)).toEqual([[135, 145], [0], [95, 95], [135, 145, 95]])
+  })
+
+  it('fills a single entry in from all sets', async () => {
+    expect(await weights(await start({ ...bench, targetSets: 3 }))).toEqual([[135, 145, 95]])
+  })
+
+  it('counts entries added or swapped in during the workout', async () => {
+    const id = await start({ ...bench, targetSets: 1 }, { exerciseId: 'dip', targetSets: 2 })
+    await swapExercise(id, await exerciseId(id, 1), 'bench-press')
+    expect(await weights(id)).toEqual([[135], [95, 95]])
+    await removeExercise(id, await exerciseId(id, 1))
+    await addExercise(id, 'bench-press')
+    expect(await weights(id)).toEqual([[135], [95, 95, 95]])
+  })
+
+  it('leaves no trace of this in the finished workout', async () => {
+    const id = await start(bench, bench)
+    await updateSet(id, await setId(id, 1, 0), { done: true })
+    await finish(id)
+    expect(Object.keys((await workout(id)).exercises[0]).sort()).toEqual(['exerciseId', 'id', 'sets'])
+  })
+})
+
 describe('exercises and settings', () => {
   it('creates a custom exercise with a trimmed name', async () => {
     const id = await createExercise('  Sled push ', 'Legs')

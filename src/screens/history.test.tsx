@@ -4,7 +4,7 @@ import App from '../App'
 import ProgressChart from '../components/ProgressChart'
 import { db } from '../data/db'
 import { ensureSeeded, saveSettings } from '../data/store'
-import { dateLabel } from '../domain/labels'
+import { dateLabel, timeLabel } from '../domain/labels'
 import type { SetEntry, Unit } from '../types'
 
 const DAY = 86_400_000
@@ -88,6 +88,21 @@ describe('history list', () => {
     expect(await screen.findByText('100 lb × 5')).toBeVisible()
     // The date alone: such a workout has no known start time either.
     expect(screen.getByText((text) => text.startsWith(dateLabel(START)))).toHaveTextContent(/^\w+, \w+ \d+, \d+$/)
+  })
+
+  it.each([
+    [6 * 60, true],
+    [6 * 60 + 1, false],
+  ])('shows a duration of %d minutes: %s', async (minutes, shown) => {
+    await put('a', 0, [['squat', [set(100, 5)]]])
+    await db.workouts.update('a', { finishedAt: START + minutes * 60_000 })
+    const user = await open('/history')
+    const link = await screen.findByRole('link', { name: /workout a/i })
+    expect(link.textContent).toBe(`Workout a${dateLabel(START)}${shown ? '6 h · ' : ''}1 set`)
+
+    await user.click(link)
+    const when = await screen.findByText((text) => text.startsWith(dateLabel(START)))
+    expect(when.textContent).toBe(`${dateLabel(START)}, ${timeLabel(START)}${shown ? ' · 6 h' : ''}`)
   })
 
   it('says what will appear when there is nothing yet', async () => {
