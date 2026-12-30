@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ensureSeeded } from './data/store'
 import './styles.css'
+import { watchForUpdates } from './updates'
 
 const root = createRoot(document.getElementById('root')!)
 
@@ -15,6 +16,8 @@ ensureSeeded().then(
     )
     // Asks the browser not to evict the data. Refusal or failure changes nothing for the app.
     navigator.storage?.persist?.().catch(() => {})
+    // The dev server has no service worker.
+    if (import.meta.env.PROD) watchForUpdates()
   },
   (error) => {
     console.error(error)

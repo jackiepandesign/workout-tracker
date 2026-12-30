@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react'
 
 const GIVE_UP_MS = 500
 
+const unsettled = new Set<Promise<boolean>>()
+
+/** Waits for the changes now being saved. False if one of them failed. */
+export async function allSaved(): Promise<boolean> {
+  return (await Promise.all(unsettled)).every(Boolean)
+}
+
 /**
  * A stored value that changes on screen at once. Live queries report a save a moment later, and by then the
  * next tap may already have happened, so the new value is shown and built on until the stored one catches up.
@@ -22,7 +29,10 @@ export function useSaved<T>(stored: T, save: (value: T) => Promise<boolean>): [T
     const mine = { value }
     setAhead(mine)
     setSaving((n) => n + 1)
-    const ok = await save(value)
+    const result = save(value)
+    unsettled.add(result)
+    const ok = await result
+    unsettled.delete(result)
     setSaving((n) => n - 1)
     // A later tap may have gone on from this value; that one is saved on its own.
     if (!ok) setAhead((latest) => (latest === mine ? undefined : latest))

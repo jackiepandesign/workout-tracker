@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type ReactNode } from 'react'
 import RestTimer from './components/RestTimer'
 import SaveError from './components/SaveError'
+import UpdateMessage from './components/UpdateMessage'
 import { activeWorkout, setRest } from './data/store'
 import { useRoute } from './router'
 import ActiveWorkout from './screens/ActiveWorkout'
@@ -52,6 +53,8 @@ export default function App() {
     }
   }
 
+  const logging = section === 'workout' && id === 'active'
+
   // A new screen starts at the top, not where the last one was scrolled to.
   useEffect(() => {
     document.documentElement.scrollTop = 0
@@ -61,7 +64,11 @@ export default function App() {
     <>
       <main className={restEndsAt === undefined ? 'screen' : 'screen screen-resting'}>
         {restFailed && <SaveError onDismiss={() => setRestFailed(false)} />}
+        {/* Not in the routine editor, where a reload would lose the draft. */}
+        {section !== 'routine' && !logging && <UpdateMessage />}
         {renderScreen(tab, section, id)}
+        {/* Last, so that it moves no button under a thumb when it appears during a workout. */}
+        {logging && <UpdateMessage />}
       </main>
       {active && restEndsAt !== undefined && (
         <RestTimer key={active.id} endsAt={restEndsAt} onChange={(endsAt) => changeRest(active.id, endsAt)} />
