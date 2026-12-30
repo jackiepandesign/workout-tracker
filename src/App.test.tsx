@@ -17,6 +17,9 @@ test.each([
   ['/exercise/abc', 'Exercises'],
   ['/settings', 'Settings'],
   ['/nonsense', 'Workout'],
+  // Names every object inherits must not match a tab.
+  ['/constructor', 'Workout'],
+  ['/toString', 'Workout'],
 ])('highlights the matching tab on %s', async (path, tab) => {
   render(<App />)
   await act(async () => navigate(path))

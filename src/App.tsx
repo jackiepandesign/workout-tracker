@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useRoute } from './router'
+import ExercisesScreen from './screens/ExercisesScreen'
+import RoutineEditor from './screens/RoutineEditor'
+import WorkoutHome from './screens/WorkoutHome'
 
 type Tab = 'workout' | 'history' | 'exercises' | 'settings'
 
@@ -19,12 +22,18 @@ const TAB_FOR: Record<string, Tab> = {
 }
 
 export default function App() {
-  const [section] = useRoute()
-  const tab = TAB_FOR[section] ?? 'workout'
+  const [section, id] = useRoute()
+  // hasOwn, so that "#/constructor" does not find an inherited key.
+  const tab = Object.hasOwn(TAB_FOR, section) ? TAB_FOR[section] : 'workout'
+
+  // A new screen starts at the top, not where the last one was scrolled to.
+  useEffect(() => {
+    document.documentElement.scrollTop = 0
+  }, [section, id])
 
   return (
     <>
-      <main className="screen">{renderScreen(tab)}</main>
+      <main className="screen">{renderScreen(tab, section, id)}</main>
       <nav className="tabbar" aria-label="Main">
         {TABS.map(({ id, label, icon }) => (
           <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
@@ -39,8 +48,14 @@ export default function App() {
   )
 }
 
-/** Placeholder titles until each screen gets its own file in src/screens/. */
-function renderScreen(tab: Tab) {
+function renderScreen(tab: Tab, section: string, id?: string) {
+  if (section === 'routine') {
+    return <RoutineEditor key={id} id={id === 'new' ? undefined : id} />
+  }
+  if (tab === 'workout') return <WorkoutHome />
+  if (tab === 'exercises') return <ExercisesScreen />
+
+  // Placeholder titles until these screens get their own files in src/screens/.
   const { label } = TABS.find((t) => t.id === tab)!
   return <h1 className="page-title">{label}</h1>
 }

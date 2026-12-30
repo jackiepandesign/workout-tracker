@@ -232,6 +232,13 @@ button.list-item:active {
 
 /* Inputs. Text stays at 16px or more so iOS does not zoom on focus. */
 
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 16px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -260,6 +267,105 @@ button.list-item:active {
 
 .input:focus {
   border-color: var(--accent);
+}
+
+/* Screen pieces */
+
+.stack,
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.group {
+  gap: var(--space-2);
+}
+
+.card-title {
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.summary {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line of equal-width buttons. */
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.actions > .btn {
+  flex: 1 1 0;
+  padding-inline: var(--space-2);
+}
+
+.btn-icon {
+  width: var(--tap);
+  padding: 0;
+  font-size: 1.5rem;
+}
+
+.count {
+  min-width: 5.5em;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.back {
+  align-self: flex-start;
+  margin-bottom: calc(-1 * var(--space-3));
+  padding-inline: 0;
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Full-screen dialog */
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  height: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.sheet-header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.sheet-title {
+  font-size: 1.5rem;
+}
+
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
 }
 
 /* Bottom tab bar */

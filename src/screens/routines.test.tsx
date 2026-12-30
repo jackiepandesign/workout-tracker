@@ -1,0 +1,238 @@
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../App'
+import { db } from '../data/db'
+import { ensureSeeded, saveRoutine, startWorkout } from '../data/store'
+import { navigate } from '../router'
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  await ensureSeeded()
+})
+
+async function open(path: string) {
+  window.location.hash = path
+  const user = userEvent.setup()
+  render(<App />)
+  return user
+}
+
+const button = (name: string | RegExp) => screen.findByRole('button', { name })
+const pushDay = { id: 'push', name: 'Push day', items: [{ exerciseId: 'bench-press', targetSets: 3 }] }
+
+async function addToRoutine(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await button('Add exercise'))
+  const picker = screen.getByRole('dialog', { name: 'Add exercise' })
+  await user.click(await within(picker).findByRole('button', { name }))
+}
+
+describe('exercises screen', () => {
+  it('searches by name', async () => {
+    const user = await open('/exercises')
+    expect(await screen.findByText('Deadlift')).toBeVisible()
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search exercises' }), 'bench')
+
+    expect(screen.getByText('Bench press')).toBeVisible()
+    expect(screen.queryByText('Deadlift')).not.toBeInTheDocument()
+  })
+
+  it('groups by muscle', async () => {
+    await open('/exercises')
+    const back = await screen.findByRole('region', { name: 'Back' })
+    expect(within(back).getByText('Deadlift')).toBeVisible()
+    expect(within(back).queryByText('Bench press')).not.toBeInTheDocument()
+  })
+
+  it('creates an exercise from a search with no match and shows it at once', async () => {
+    const user = await open('/exercises')
+    await user.type(await screen.findByRole('searchbox'), 'Zercher squat')
+    expect(await screen.findByText(/No exercises match/)).toBeVisible()
+
+    await user.click(await button('New exercise'))
+    expect(screen.getByRole('textbox', { name: 'Exercise name' })).toHaveValue('Zercher squat')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Muscle group' }), 'Legs')
+    await user.click(await button('Add exercise'))
+
+    const legs = await screen.findByRole('region', { name: 'Legs' })
+    expect(await within(legs).findByText('Zercher squat')).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Exercise name' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['   ', 'Enter a name for the exercise.'],
+    ['bench PRESS', '"Bench press" already exists.'],
+  ])('shows why %j cannot be added', async (name, message) => {
+    const user = await open('/exercises')
+    await user.click(await button('New exercise'))
+    await user.type(screen.getByRole('textbox', { name: 'Exercise name' }), name)
+    await user.click(await button('Add exercise'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(await db.exercises.filter((e) => e.custom).count()).toBe(0)
+  })
+})
+
+describe('routines', () => {
+  it('creates a routine, lists it and starts it', async () => {
+    const user = await open('/workout')
+    await user.click(await screen.findByRole('link', { name: 'New routine' }))
+    await user.type(await screen.findByRole('textbox', { name: 'Routine name' }), 'Push day')
+    await addToRoutine(user, 'Bench press')
+    await user.click(await button('More sets for Bench press'))
+    await user.click(await button('Save routine'))
+
+    expect(await screen.findByRole('heading', { name: 'Push day' })).toBeVisible()
+    expect(await screen.findByText('Bench press · 4 sets')).toBeVisible()
+
+    await user.click(await button('Start Push day'))
+
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout/active'))
+    const [workout] = await db.workouts.where('status').equals('active').toArray()
+    expect(workout.name).toBe('Push day')
+    expect(workout.exercises[0].sets).toHaveLength(4)
+  })
+
+  it('starts an empty workout', async () => {
+    const user = await open('/workout')
+    await user.click(await button('Start empty workout'))
+
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout/active'))
+    expect(await db.workouts.where('status').equals('active').count()).toBe(1)
+  })
+
+  it('offers only resume, not start, while a workout is active', async () => {
+    await saveRoutine(pushDay)
+    await startWorkout()
+    await open('/workout')
+
+    expect(await screen.findByRole('link', { name: 'Resume workout' })).toHaveAttribute('href', '#/workout/active')
+    expect(await screen.findByRole('heading', { name: 'Push day' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Start/ })).not.toBeInTheDocument()
+  })
+
+  it('saves nothing without a name or exercises', async () => {
+    const user = await open('/routine/new')
+    await user.click(await button('Save routine'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name for the routine.')
+
+    await user.type(screen.getByRole('textbox', { name: 'Routine name' }), '  Push day ')
+    await user.click(await button('Save routine'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Add at least one exercise.')
+
+    await user.clear(screen.getByRole('textbox', { name: 'Routine name' }))
+    await addToRoutine(user, 'Bench press')
+    await user.click(await button('Save routine'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name for the routine.')
+    expect(await db.routines.count()).toBe(0)
+  })
+
+  it('keeps target sets between 1 and 10', async () => {
+    const user = await open('/routine/new')
+    await addToRoutine(user, 'Bench press')
+    expect(screen.getByText('3 sets')).toBeVisible()
+
+    const fewer = await button('Fewer sets for Bench press')
+    await user.click(fewer)
+    await user.click(fewer)
+    expect(screen.getByText('1 set')).toBeVisible()
+    expect(fewer).toBeDisabled()
+
+    const more = await button('More sets for Bench press')
+    for (let i = 0; i < 9; i++) await user.click(more)
+    expect(screen.getByText('10 sets')).toBeVisible()
+    expect(more).toBeDisabled()
+  })
+
+  it('reorders and removes items, and gives a repeated exercise its own labels', async () => {
+    await saveRoutine({
+      id: 'push',
+      name: 'Push day',
+      items: [
+        { exerciseId: 'bench-press', targetSets: 4 },
+        { exerciseId: 'dip', targetSets: 2 },
+        { exerciseId: 'bench-press', targetSets: 1 },
+      ],
+    })
+    const user = await open('/routine/push')
+
+    expect(await button('Move Bench press up')).toBeDisabled()
+    expect(await button('Move Bench press (2) down')).toBeDisabled()
+    await user.click(await button('Move Dip up'))
+    await user.click(await button('Remove Bench press (2)'))
+    await user.click(await button('Save routine'))
+
+    await vi.waitFor(async () =>
+      expect((await db.routines.get('push'))!.items).toEqual([
+        { exerciseId: 'dip', targetSets: 2 },
+        { exerciseId: 'bench-press', targetSets: 4 },
+      ]),
+    )
+    expect(await db.routines.count()).toBe(1)
+  })
+
+  it('moves an item down', async () => {
+    await saveRoutine({ ...pushDay, items: [...pushDay.items, { exerciseId: 'dip', targetSets: 3 }] })
+    const user = await open('/routine/push')
+    await user.click(await button('Move Bench press down'))
+    await user.click(await button('Save routine'))
+
+    await vi.waitFor(async () =>
+      expect((await db.routines.get('push'))!.items.map((i) => i.exerciseId)).toEqual(['dip', 'bench-press']),
+    )
+  })
+
+  it('closes the picker without adding anything', async () => {
+    const user = await open('/routine/new')
+    await user.click(await button('Add exercise'))
+    await user.click(await button('Close'))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument()
+  })
+
+  it('adds a newly created exercise straight to the routine', async () => {
+    const user = await open('/routine/new')
+    await user.click(await button('Add exercise'))
+    const picker = screen.getByRole('dialog', { name: 'Add exercise' })
+    await user.type(within(picker).getByRole('searchbox'), 'Zercher squat')
+    await user.click(within(picker).getByRole('button', { name: 'New exercise' }))
+    await user.click(within(picker).getByRole('button', { name: 'Add exercise' }))
+
+    expect(await button('Remove Zercher squat')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('deletes a routine only after confirmation', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/push')
+
+    await user.click(await button('Delete routine'))
+    await user.click(await button('Keep routine'))
+    expect(await db.routines.count()).toBe(1)
+
+    await user.click(await button('Delete routine'))
+    await user.click(await button('Yes, delete'))
+
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
+    expect(await db.routines.count()).toBe(0)
+  })
+
+  it('says when a routine does not exist', async () => {
+    await open('/routine/gone')
+    expect(await screen.findByText('Routine not found.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Back to workouts' })).toHaveAttribute('href', '#/workout')
+  })
+
+  it('does not carry a draft over to another routine', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/new')
+    await user.type(await screen.findByRole('textbox', { name: 'Routine name' }), 'Draft')
+    await act(async () => navigate('/routine/push'))
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Routine name' })).toHaveValue('Push day'),
+    )
+  })
+})

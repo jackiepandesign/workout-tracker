@@ -1,0 +1,207 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useState, type FormEvent } from 'react'
+import ExercisePicker from '../components/ExercisePicker'
+import { db } from '../data/db'
+import { deleteRoutine, newId, saveRoutine } from '../data/store'
+import { navigate } from '../router'
+import type { Routine } from '../types'
+
+const MIN_SETS = 1
+const MAX_SETS = 10
+const DEFAULT_SETS = 3
+
+/** Edits the routine with this id, or a new one when there is none. Remount it (key) to change id. */
+export default function RoutineEditor({ id }: { id?: string }) {
+  // Read once, not live: the form owns the draft, and deleting must not flash "not found".
+  const [found, setFound] = useState<{ routine?: Routine }>()
+
+  useEffect(() => {
+    if (id !== undefined) db.routines.get(id).then((routine) => setFound({ routine }))
+  }, [id])
+
+  if (id === undefined) return <RoutineForm />
+  if (!found) return null
+  if (found.routine) return <RoutineForm saved={found.routine} />
+  return (
+    <>
+      <h1 className="page-title">Edit routine</h1>
+      <p>Routine not found.</p>
+      <a className="btn btn-block" href="#/workout">
+        Back to workouts
+      </a>
+    </>
+  )
+}
+
+function RoutineForm({ saved }: { saved?: Routine }) {
+  const exercises = useLiveQuery(() => db.exercises.toArray())
+  // Fixed for the life of the form, so a double tap on Save cannot create two routines.
+  const [routineId] = useState(() => saved?.id ?? newId())
+  const [name, setName] = useState(saved?.name ?? '')
+  // The key follows an item when it moves; the same exercise can appear twice.
+  const [items, setItems] = useState(() => (saved?.items ?? []).map((item) => ({ ...item, key: newId() })))
+  const [error, setError] = useState('')
+  const [picking, setPicking] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+
+  const names = new Map(exercises?.map((e) => [e.id, e.name]))
+
+  /** The exercise name, numbered from its second appearance so that button names stay unique. */
+  function label(index: number): string {
+    const { exerciseId } = items[index]
+    const name = names.get(exerciseId) ?? 'Unknown exercise'
+    const nth = items.slice(0, index + 1).filter((item) => item.exerciseId === exerciseId).length
+    return nth > 1 ? `${name} (${nth})` : name
+  }
+
+  function change(next: typeof items) {
+    setItems(next)
+    setError('')
+  }
+
+  function setTarget(index: number, targetSets: number) {
+    change(items.map((item, i) => (i === index ? { ...item, targetSets } : item)))
+  }
+
+  function move(index: number, by: -1 | 1) {
+    const next = [...items]
+    ;[next[index], next[index + by]] = [next[index + by], next[index]]
+    change(next)
+  }
+
+  function add(exerciseId: string) {
+    change([...items, { exerciseId, targetSets: DEFAULT_SETS, key: newId() }])
+    setPicking(false)
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!name.trim()) return setError('Enter a name for the routine.')
+    if (items.length === 0) return setError('Add at least one exercise.')
+    await saveRoutine({
+      id: routineId,
+      name: name.trim(),
+      items: items.map(({ exerciseId, targetSets }) => ({ exerciseId, targetSets })),
+    })
+    navigate('/workout')
+  }
+
+  async function remove() {
+    await deleteRoutine(routineId)
+    navigate('/workout')
+  }
+
+  return (
+    <>
+      <a className="btn btn-ghost back" href="#/workout">
+        Back
+      </a>
+      <h1 className="page-title">{saved ? 'Edit routine' : 'New routine'}</h1>
+      <form className="stack" onSubmit={save} noValidate>
+        <label className="field">
+          Routine name
+          <input
+            className="input"
+            autoComplete="off"
+            placeholder="Push day"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value)
+              setError('')
+            }}
+          />
+        </label>
+
+        {items.map((item, i) => (
+          <section key={item.key} className="card" aria-label={label(i)}>
+            <h2 className="card-title">{label(i)}</h2>
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-icon"
+                aria-label={`Fewer sets for ${label(i)}`}
+                disabled={item.targetSets <= MIN_SETS}
+                onClick={() => setTarget(i, item.targetSets - 1)}
+              >
+                −
+              </button>
+              <span className="count" aria-live="polite">
+                {item.targetSets} {item.targetSets === 1 ? 'set' : 'sets'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-icon"
+                aria-label={`More sets for ${label(i)}`}
+                disabled={item.targetSets >= MAX_SETS}
+                onClick={() => setTarget(i, item.targetSets + 1)}
+              >
+                +
+              </button>
+            </div>
+            <div className="actions">
+              <button
+                type="button"
+                className="btn"
+                aria-label={`Move ${label(i)} up`}
+                disabled={i === 0}
+                onClick={() => move(i, -1)}
+              >
+                Up
+              </button>
+              <button
+                type="button"
+                className="btn"
+                aria-label={`Move ${label(i)} down`}
+                disabled={i === items.length - 1}
+                onClick={() => move(i, 1)}
+              >
+                Down
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                aria-label={`Remove ${label(i)}`}
+                onClick={() => change(items.filter((_, j) => j !== i))}
+              >
+                Remove
+              </button>
+            </div>
+          </section>
+        ))}
+
+        <button type="button" className="btn btn-block" onClick={() => setPicking(true)}>
+          Add exercise
+        </button>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="submit" className="btn btn-primary btn-block">
+          Save routine
+        </button>
+      </form>
+
+      {saved &&
+        (confirming ? (
+          <div className="card" role="group" aria-labelledby="delete-question">
+            <p id="delete-question">Delete {saved.name}? Past workouts are kept.</p>
+            <div className="actions">
+              <button type="button" className="btn" autoFocus onClick={() => setConfirming(false)}>
+                Keep routine
+              </button>
+              <button type="button" className="btn btn-danger" onClick={remove}>
+                Yes, delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-danger btn-block" onClick={() => setConfirming(true)}>
+            Delete routine
+          </button>
+        ))}
+
+      {picking && <ExercisePicker onPick={add} onClose={() => setPicking(false)} />}
+    </>
+  )
+}
