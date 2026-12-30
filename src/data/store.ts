@@ -1,0 +1,174 @@
+import type { Routine, SetEntry, Settings, Workout } from '../types'
+import { finishWorkout, prefillSets } from '../domain/workout'
+import { db } from './db'
+import { STARTER_EXERCISES } from './starterExercises'
+
+const DEFAULT_SETTINGS: Settings = { id: 'settings', unit: 'lb', restSeconds: 90 }
+const DEFAULT_SET_COUNT = 3
+
+// Not crypto.randomUUID, which is missing when the app is opened over plain http.
+export function newId(): string {
+  const random = crypto.getRandomValues(new Uint32Array(3))
+  return Array.from(random, (n) => n.toString(36)).join('-')
+}
+
+export function ensureSeeded(): Promise<void> {
+  return db.transaction('rw', db.exercises, db.settings, async () => {
+    const found = await db.exercises.bulkGet(STARTER_EXERCISES.map((e) => e.id))
+    await db.exercises.bulkAdd(STARTER_EXERCISES.filter((_, i) => !found[i]))
+    if (!(await db.settings.get('settings'))) await db.settings.add(DEFAULT_SETTINGS)
+  })
+}
+
+async function readSettings(): Promise<Settings> {
+  return (await db.settings.get('settings')) ?? DEFAULT_SETTINGS
+}
+
+export function saveSettings(patch: Partial<Settings>): Promise<void> {
+  return db.transaction('rw', db.settings, async () => {
+    await db.settings.put({ ...(await readSettings()), ...patch, id: 'settings' })
+  })
+}
+
+/** The exercise's sets in the latest finished workout that has it. */
+export async function previousSets(exerciseId: string): Promise<SetEntry[] | undefined> {
+  const last = await db.workouts
+    .orderBy('startedAt')
+    .reverse()
+    .filter((w) => w.status === 'finished' && w.exercises.some((e) => e.exerciseId === exerciseId))
+    .first()
+  return last?.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
+}
+
+async function prefilled(exerciseId: string, count: number): Promise<SetEntry[]> {
+  const { unit } = await readSettings()
+  return prefillSets(await previousSets(exerciseId), count, unit)
+}
+
+export function startWorkout(routineId?: string): Promise<string> {
+  // The check for an active workout and the insert share a transaction, so two calls cannot both insert.
+  return db.transaction('rw', db.workouts, db.routines, db.settings, async () => {
+    const active = await db.workouts.where('status').equals('active').first()
+    if (active) return active.id
+
+    let routine: Routine | undefined
+    if (routineId !== undefined) {
+      routine = await db.routines.get(routineId)
+      if (!routine) throw new Error('Routine not found')
+    }
+
+    const exercises = []
+    for (const { exerciseId, targetSets } of routine?.items ?? []) {
+      exercises.push({ exerciseId, sets: await prefilled(exerciseId, targetSets) })
+    }
+
+    const workout: Workout = {
+      id: newId(),
+      name: routine?.name ?? 'Workout',
+      status: 'active',
+      startedAt: Date.now(),
+      exercises,
+    }
+    await db.workouts.add(workout)
+    return workout.id
+  })
+}
+
+/** Reads, changes and saves the active workout in one step. Finished workouts are left alone. */
+function editActive(workoutId: string, edit: (w: Workout) => void | Promise<void>): Promise<void> {
+  return db.transaction('rw', db.workouts, db.settings, async () => {
+    const workout = await db.workouts.get(workoutId)
+    if (workout?.status !== 'active') return
+    await edit(workout)
+    await db.workouts.put(workout)
+  })
+}
+
+export function addExercise(workoutId: string, exerciseId: string): Promise<void> {
+  return editActive(workoutId, async (w) => {
+    w.exercises.push({ exerciseId, sets: await prefilled(exerciseId, DEFAULT_SET_COUNT) })
+  })
+}
+
+export function updateSet(
+  workoutId: string,
+  exerciseIndex: number,
+  setIndex: number,
+  patch: Partial<SetEntry>,
+): Promise<void> {
+  return editActive(workoutId, (w) => {
+    const set = w.exercises[exerciseIndex]?.sets[setIndex]
+    if (set) Object.assign(set, patch)
+  })
+}
+
+export function addSet(workoutId: string, exerciseIndex: number): Promise<void> {
+  return editActive(workoutId, async (w) => {
+    const exercise = w.exercises[exerciseIndex]
+    if (!exercise) return
+    const last = exercise.sets.at(-1)
+    const next = last ? [{ ...last, done: false }] : await prefilled(exercise.exerciseId, 1)
+    exercise.sets.push(...next)
+  })
+}
+
+export function removeSet(workoutId: string, exerciseIndex: number, setIndex: number): Promise<void> {
+  return editActive(workoutId, (w) => {
+    const sets = w.exercises[exerciseIndex]?.sets
+    // splice would count a negative index from the end.
+    if (sets?.[setIndex]) sets.splice(setIndex, 1)
+  })
+}
+
+export function removeExercise(workoutId: string, exerciseIndex: number): Promise<void> {
+  return editActive(workoutId, (w) => {
+    if (w.exercises[exerciseIndex]) w.exercises.splice(exerciseIndex, 1)
+  })
+}
+
+export function setRest(workoutId: string, endsAt?: number): Promise<void> {
+  return editActive(workoutId, (w) => {
+    if (endsAt === undefined) delete w.restEndsAt
+    else w.restEndsAt = endsAt
+  })
+}
+
+/** True once the workout is finished; false if no set is done or there is no such workout. */
+export function finish(workoutId: string): Promise<boolean> {
+  return db.transaction('rw', db.workouts, async () => {
+    const workout = await db.workouts.get(workoutId)
+    if (!workout) return false
+    // A repeated tap on Finish must not look like "nothing done".
+    if (workout.status === 'finished') return true
+    const finished = finishWorkout(workout, Date.now())
+    if (!finished) return false
+    await db.workouts.put(finished)
+    return true
+  })
+}
+
+export function deleteWorkout(id: string): Promise<void> {
+  return db.workouts.delete(id)
+}
+
+export async function saveRoutine(routine: Routine): Promise<void> {
+  await db.routines.put(routine)
+}
+
+export function deleteRoutine(id: string): Promise<void> {
+  return db.routines.delete(id)
+}
+
+export function createExercise(name: string, muscle: string): Promise<string> {
+  return db.transaction('rw', db.exercises, async () => {
+    const trimmed = name.trim()
+    if (!trimmed) throw new Error('Enter a name for the exercise.')
+    const wanted = trimmed.toLowerCase()
+    const duplicate = await db.exercises.filter((e) => e.name.toLowerCase() === wanted).first()
+    if (duplicate) throw new Error(`"${duplicate.name}" already exists.`)
+
+    const id = newId()
+    await db.exercises.add({ id, name: trimmed, muscle, custom: true })
+    return id
+  })
+}

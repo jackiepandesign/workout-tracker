@@ -1,10 +1,30 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ensureSeeded } from './data/store'
 import './styles.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+const root = createRoot(document.getElementById('root')!)
+
+ensureSeeded().then(
+  () => {
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+    // Asks the browser not to evict the data. Refusal or failure changes nothing for the app.
+    navigator.storage?.persist?.().catch(() => {})
+  },
+  (error) => {
+    console.error(error)
+    root.render(
+      <main className="screen">
+        <p role="alert">
+          Your workouts cannot be saved here, so the app could not start. Private browsing can block storage: open
+          this page in a normal window and reload.
+        </p>
+      </main>,
+    )
+  },
 )

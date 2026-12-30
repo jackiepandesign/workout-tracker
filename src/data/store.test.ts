@@ -1,0 +1,305 @@
+import { db } from './db'
+import { MUSCLE_GROUPS, STARTER_EXERCISES } from './starterExercises'
+import {
+  addExercise,
+  addSet,
+  createExercise,
+  deleteRoutine,
+  deleteWorkout,
+  ensureSeeded,
+  finish,
+  newId,
+  previousSets,
+  removeExercise,
+  removeSet,
+  saveRoutine,
+  saveSettings,
+  setRest,
+  startWorkout,
+  updateSet,
+} from './store'
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  await ensureSeeded()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const workout = async (id: string) => (await db.workouts.get(id))!
+
+/** A finished bench press workout with one done set. */
+async function logBench(weight: number, reps: number): Promise<string> {
+  const id = await startWorkout()
+  await addExercise(id, 'bench-press')
+  await updateSet(id, 0, 0, { weight, reps, done: true })
+  await finish(id)
+  return id
+}
+
+describe('seeding', () => {
+  it('leaves one copy of each lift and keeps a changed unit', async () => {
+    await saveSettings({ unit: 'kg' })
+    await ensureSeeded()
+    await ensureSeeded()
+
+    expect(await db.exercises.count()).toBe(STARTER_EXERCISES.length)
+    expect(await db.settings.toArray()).toEqual([{ id: 'settings', unit: 'kg', restSeconds: 90 }])
+  })
+
+  it('adds a missing lift back', async () => {
+    await db.exercises.delete('deadlift')
+    await ensureSeeded()
+
+    expect(await db.exercises.get('deadlift')).toEqual({
+      id: 'deadlift',
+      name: 'Deadlift',
+      muscle: 'Back',
+      custom: false,
+    })
+  })
+
+  it('has about 40 lifts with unique ids and names in the listed muscle groups', () => {
+    expect(STARTER_EXERCISES.length).toBeGreaterThanOrEqual(38)
+    expect(new Set(STARTER_EXERCISES.map((e) => e.id)).size).toBe(STARTER_EXERCISES.length)
+    expect(new Set(STARTER_EXERCISES.map((e) => e.name.toLowerCase())).size).toBe(STARTER_EXERCISES.length)
+    expect(STARTER_EXERCISES.map((e) => e.name)).toEqual(
+      expect.arrayContaining(['Bench press', 'Deadlift', 'Pull-up']),
+    )
+    expect(MUSCLE_GROUPS).toEqual(['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core'])
+    for (const e of STARTER_EXERCISES) expect(MUSCLE_GROUPS).toContain(e.muscle)
+  })
+})
+
+describe('starting a workout', () => {
+  it('returns the same id when started twice', async () => {
+    const first = await startWorkout()
+
+    expect(await startWorkout()).toBe(first)
+    expect(await db.workouts.count()).toBe(1)
+    expect(await workout(first)).toMatchObject({ name: 'Workout', status: 'active', exercises: [] })
+  })
+
+  it('creates one workout when started twice at the same moment', async () => {
+    const [a, b] = await Promise.all([startWorkout(), startWorkout()])
+
+    expect(a).toBe(b)
+    expect(await db.workouts.count()).toBe(1)
+  })
+
+  it('takes the name, set counts and last numbers from a routine', async () => {
+    await logBench(135, 8)
+    await saveRoutine({
+      id: 'push',
+      name: 'Push day',
+      items: [{ exerciseId: 'bench-press', targetSets: 4 }],
+    })
+
+    const w = await workout(await startWorkout('push'))
+
+    expect(w.name).toBe('Push day')
+    expect(w.exercises).toEqual([
+      { exerciseId: 'bench-press', sets: Array(4).fill({ weight: 135, unit: 'lb', reps: 8, done: false }) },
+    ])
+  })
+
+  it('rejects a routine that was deleted', async () => {
+    await saveRoutine({ id: 'push', name: 'Push day', items: [] })
+    await deleteRoutine('push')
+
+    await expect(startWorkout('push')).rejects.toThrow('Routine not found')
+    expect(await db.workouts.count()).toBe(0)
+  })
+})
+
+describe('logging', () => {
+  it('keeps a done set and the rest end time after the database is reopened', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await updateSet(id, 0, 0, { done: true })
+    const endsAt = Date.now() + 90_000
+    await setRest(id, endsAt)
+
+    db.close()
+    await db.open()
+
+    const w = await workout(id)
+    expect(w.exercises[0].sets[0].done).toBe(true)
+    expect(w.restEndsAt).toBe(endsAt)
+  })
+
+  it('clears the rest end time', async () => {
+    const id = await startWorkout()
+    await setRest(id, 1000)
+    await setRest(id)
+
+    expect(await workout(id)).not.toHaveProperty('restEndsAt')
+  })
+
+  it('adds three default sets in the chosen unit', async () => {
+    await saveSettings({ unit: 'kg' })
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+
+    expect((await workout(id)).exercises[0].sets).toEqual(
+      Array(3).fill({ weight: 0, unit: 'kg', reps: 8, done: false }),
+    )
+  })
+
+  it('persists two updates made at the same moment', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+
+    await Promise.all([updateSet(id, 0, 0, { done: true }), updateSet(id, 0, 1, { reps: 5 })])
+
+    const { sets } = (await workout(id)).exercises[0]
+    expect(sets[0].done).toBe(true)
+    expect(sets[1].reps).toBe(5)
+  })
+
+  it('copies the last set, not done', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await updateSet(id, 0, 2, { weight: 145, reps: 6, done: true })
+    await addSet(id, 0)
+
+    expect((await workout(id)).exercises[0].sets[3]).toEqual({ weight: 145, unit: 'lb', reps: 6, done: false })
+  })
+
+  it('adds a set from history when none are left', async () => {
+    await logBench(135, 5)
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    for (let i = 0; i < 3; i++) await removeSet(id, 0, 0)
+    await addSet(id, 0)
+
+    expect((await workout(id)).exercises[0].sets).toEqual([{ weight: 135, unit: 'lb', reps: 5, done: false }])
+  })
+
+  it('adds a default set when none are left and there is no history', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'deadlift')
+    for (let i = 0; i < 3; i++) await removeSet(id, 0, 0)
+    await addSet(id, 0)
+
+    expect((await workout(id)).exercises[0].sets).toEqual([{ weight: 0, unit: 'lb', reps: 8, done: false }])
+  })
+
+  it('removes the chosen set and exercise, and ignores indexes that do not exist', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await addExercise(id, 'deadlift')
+    await updateSet(id, 0, 1, { reps: 5 })
+
+    await removeSet(id, 0, 0)
+    await removeSet(id, 0, -1)
+    await removeExercise(id, -1)
+    await updateSet(id, 5, 0, { done: true })
+    await addSet(id, 5)
+
+    expect((await workout(id)).exercises.map((e) => e.sets.map((s) => s.reps))).toEqual([
+      [5, 8],
+      [8, 8, 8],
+    ])
+
+    await removeExercise(id, 0)
+    expect((await workout(id)).exercises.map((e) => e.exerciseId)).toEqual(['deadlift'])
+  })
+})
+
+describe('finishing', () => {
+  it('returns false and stays active with nothing done', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+
+    expect(await finish(id)).toBe(false)
+    expect((await workout(id)).status).toBe('active')
+    expect((await workout(id)).exercises[0].sets).toHaveLength(3)
+  })
+
+  it('keeps only done sets and drops the rest timer', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await updateSet(id, 0, 0, { done: true })
+    await setRest(id, 1000)
+
+    expect(await finish(id)).toBe(true)
+
+    const w = await workout(id)
+    expect(w.status).toBe('finished')
+    expect(w.exercises[0].sets).toHaveLength(1)
+    expect(w).not.toHaveProperty('restEndsAt')
+  })
+
+  it('leaves a finished workout unchanged', async () => {
+    const id = await logBench(135, 8)
+    const before = await workout(id)
+
+    await addExercise(id, 'deadlift')
+    await updateSet(id, 0, 0, { weight: 1 })
+    await addSet(id, 0)
+    await removeSet(id, 0, 0)
+    await removeExercise(id, 0)
+    await setRest(id, 1000)
+    expect(await finish(id)).toBe(true)
+
+    expect(await workout(id)).toEqual(before)
+  })
+
+  it('deletes a workout', async () => {
+    const id = await logBench(135, 8)
+    await deleteWorkout(id)
+
+    expect(await db.workouts.count()).toBe(0)
+  })
+})
+
+describe('previous sets', () => {
+  it('come from the most recent finished workout with that exercise', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000)
+    await logBench(135, 8)
+    now.mockReturnValue(2000)
+    await logBench(145, 6)
+    now.mockReturnValue(3000)
+    const active = await startWorkout()
+    await addExercise(active, 'bench-press')
+    await updateSet(active, 0, 0, { weight: 200, done: true })
+
+    expect(await previousSets('bench-press')).toEqual([{ weight: 145, unit: 'lb', reps: 6, done: true }])
+    expect(await previousSets('deadlift')).toBeUndefined()
+  })
+})
+
+describe('exercises and settings', () => {
+  it('creates a custom exercise with a trimmed name', async () => {
+    const id = await createExercise('  Sled push ', 'Legs')
+
+    expect(await db.exercises.get(id)).toEqual({ id, name: 'Sled push', muscle: 'Legs', custom: true })
+  })
+
+  it('rejects a blank or duplicate name, ignoring case', async () => {
+    await expect(createExercise('bench press', 'Chest')).rejects.toThrow('already exists')
+    await expect(createExercise('   ', 'Chest')).rejects.toThrow('name')
+    expect(await db.exercises.count()).toBe(STARTER_EXERCISES.length)
+  })
+
+  it('changes only the given setting', async () => {
+    await saveSettings({ restSeconds: 120 })
+
+    expect(await db.settings.get('settings')).toEqual({ id: 'settings', unit: 'lb', restSeconds: 120 })
+  })
+})
+
+describe('ids', () => {
+  it('are unique without crypto.randomUUID, as on a plain http address', () => {
+    const real = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) })
+
+    expect(new Set(Array.from({ length: 100 }, newId)).size).toBe(100)
+  })
+})
