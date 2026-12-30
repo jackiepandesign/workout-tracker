@@ -13,6 +13,12 @@
 - **Units:** pounds by default, switchable to kilograms. Old sets are converted for display.
 - **Backup:** export everything to a file, and restore from that file *(call: a backup is useless without restore)*. Restore replaces all current data after a confirmation.
 
+### Added 2026-12-30 at the user's request
+
+- **Swap:** replace an exercise mid-workout without changing the saved routine. Sets already done stay with the old exercise *(call)*.
+- **Notes:** an optional note on an exercise, such as the grip or machine. Routines can hold one too, and last time's note shows beside last time's numbers *(call)*. Different grips count as one exercise.
+- **Timed exercises:** such as planks, logged as a duration. The personal best is the longest. There is no built-in stopwatch *(call)*.
+
 ## Rules
 
 - Each set stores the weight and unit it was entered in, so switching units back and forth never changes logged numbers.

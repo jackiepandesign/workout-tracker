@@ -211,7 +211,48 @@ saveSettings(patch: Partial<Settings>): Promise<void>
 - [ ] Run `npm test`; expect FAIL. Implement: validate the whole file first, then replace all tables in one transaction. Settings has units, rest seconds, export (share sheet where supported, otherwise download), restore with a replace-all confirmation, and the iPhone home-screen note from the spec.
 - [ ] Run `npm test`; expect PASS. Commit "Add settings and backup".
 
-### Task 8: Install, offline and phone check
+### Task 8: Exercise notes and mid-workout swap
+
+Added 2026-12-30 at the user's request.
+
+**Files:** Modify `src/types.ts`, `src/data/{store,backup}.ts`, `src/screens/{ActiveWorkout,RoutineEditor,WorkoutDetail,ExerciseDetail,HistoryScreen}.tsx`; tests beside each.
+
+**Produces:** optional `note?: string` on `WorkoutExercise` and on routine items; and
+
+```ts
+setNote(workoutId: string, workoutExerciseId: string, note: string): Promise<void>  // trims; blank removes it; 200 characters at most
+swapExercise(workoutId: string, workoutExerciseId: string, exerciseId: string): Promise<void>
+```
+
+- [ ] Write failing store tests:
+  - Starting a routine copies each item's note into the workout; changing it there leaves the routine unchanged.
+  - Swapping with no done sets replaces the exercise in the same position, with the same number of sets, prefilled from the new exercise's history and with no note.
+  - Swapping with 1 of 3 sets done keeps the old exercise with its done set and inserts the new one directly after it with 2 sets.
+  - Swapping with every set done inserts the new one after it with 1 set. Swapping to the same exercise changes nothing.
+  - After any swap the saved routine is deep-equal to before, and all exercise and set ids are unique.
+- [ ] Write failing screen tests: "Swap" opens the ExercisePicker and shows the new exercise; a typed note is still there after a reload and appears in the workout's history and the exercise's recent sessions; the "last" line includes last time's note, as "last (wide grip): 135 × 8, 8, 7".
+- [ ] Write failing backup tests: notes survive export and restore; a note that is not text, or is over 200 characters, is rejected.
+- [ ] Write a failing history test: a finished workout with no `finishedAt` shows its date and sets but no duration, and can be restored.
+- [ ] Run `npm test`; expect FAIL. Implement, then run again; expect PASS. Commit "Add exercise notes and mid-workout swap".
+
+### Task 9: Timed exercises
+
+Added 2026-12-30 at the user's request.
+
+**Files:** Modify `src/types.ts`, `src/domain/{workout,stats,labels}.ts`, `src/data/{store,starterExercises,backup}.ts`, `src/components/{Stepper,ExercisePicker,ProgressChart}.tsx`, `src/screens/{ActiveWorkout,WorkoutDetail,ExerciseDetail}.tsx`; tests beside each.
+
+**Produces:** `Exercise.timed?: boolean`; `SetEntry.seconds?: number`, present only on sets of timed exercises, which store `reps: 0`; `Measure` gains `'time'`.
+
+- [ ] Write failing tests:
+  - "Plank" and "Side plank" are starter exercises and timed; the add-exercise form has a "Timed" choice.
+  - A new timed set starts at 0:30, or at last time's duration, and is logged in 5-second steps, shown as m:ss, from 0:05 to 60:00. Typing accepts "90" and "1:30" as the same duration.
+  - Timed exercises show no weight or reps controls. "last: 1:00, 1:00, 0:45" shows previous durations.
+  - Personal best is the longest duration ("1:30"), and the chart plots the longest per workout.
+  - Swapping between timed and untimed exercises gives sets of the right kind.
+  - Backups keep durations; a timed set with missing, zero or negative seconds is rejected, and so are seconds on an untimed exercise.
+- [ ] Run `npm test`; expect FAIL. Implement, then run again; expect PASS. Commit "Add timed exercises".
+
+### Task 10: Install, offline and phone check
 
 **Files:** Modify `vite.config.ts`, `index.html`, `README.md`; create `public/` icons (192, 512, maskable 512, Apple 180), `playwright.config.ts`, `e2e/workout.spec.ts`.
 
