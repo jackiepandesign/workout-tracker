@@ -1,0 +1,88 @@
+import type { SetEntry, Unit, Workout } from '../types'
+import { personalBest, progress } from './stats'
+
+const set = (weight: number, reps: number, done = true, unit: Unit = 'lb'): SetEntry => ({ weight, unit, reps, done })
+
+const workout = (date: number, exerciseId: string, sets: SetEntry[]): Workout => ({
+  id: `w${date}`,
+  name: 'Workout',
+  status: 'finished',
+  startedAt: date,
+  exercises: [{ exerciseId, sets }],
+})
+
+const lifts = [workout(1, 'bench', [set(135, 8)]), workout(2, 'bench', [set(145, 5), set(145, 6)])]
+
+describe('personalBest', () => {
+  it('is the heaviest set, ties broken by reps', () => {
+    expect(personalBest(lifts, 'bench', 'lb')).toEqual({ measure: 'weight', weight: 145, reps: 6, date: 2 })
+  })
+
+  it('keeps the earliest date on a full tie, whatever the input order', () => {
+    const tied = [workout(3, 'bench', [set(145, 6)]), workout(2, 'bench', [set(145, 6)])]
+    expect(personalBest(tied, 'bench', 'lb')?.date).toBe(2)
+  })
+
+  it('uses reps while every set is at zero weight', () => {
+    const pullups = [workout(1, 'pullup', [set(0, 9)]), workout(2, 'pullup', [set(0, 11)])]
+    expect(personalBest(pullups, 'pullup', 'lb')).toEqual({ measure: 'reps', weight: 0, reps: 11, date: 2 })
+  })
+
+  it('switches to weight once any set has weight', () => {
+    const dips = [workout(1, 'dip', [set(0, 15)]), workout(2, 'dip', [set(10, 5)])]
+    expect(personalBest(dips, 'dip', 'lb')).toEqual({ measure: 'weight', weight: 10, reps: 5, date: 2 })
+  })
+
+  it('compares mixed units by unrounded weight', () => {
+    // 61.2 kg is 134.92 lb: lighter than 135 lb although both show as 61 kg
+    const mixed = [workout(1, 'bench', [set(61.2, 10, true, 'kg')]), workout(2, 'bench', [set(135, 1)])]
+    expect(personalBest(mixed, 'bench', 'kg')).toEqual({ measure: 'weight', weight: 61, reps: 1, date: 2 })
+  })
+
+  it('ignores unfinished workouts, undone sets and other exercises', () => {
+    const noise: Workout[] = [
+      { ...workout(3, 'bench', [set(300, 1)]), status: 'active' },
+      workout(4, 'bench', [set(300, 1, false)]),
+      workout(5, 'squat', [set(300, 1)]),
+    ]
+    expect(personalBest([...lifts, ...noise], 'bench', 'lb')?.weight).toBe(145)
+    expect(progress([...lifts, ...noise], 'bench', 'lb').points.map(p => p.date)).toEqual([1, 2])
+  })
+
+  it('is null with nothing logged', () => {
+    expect(personalBest([], 'bench', 'lb')).toBeNull()
+  })
+})
+
+describe('progress', () => {
+  it('has one top value per workout, oldest first', () => {
+    expect(progress([...lifts].reverse(), 'bench', 'lb'))
+      .toEqual({ measure: 'weight', points: [{ date: 1, value: 135 }, { date: 2, value: 145 }] })
+  })
+
+  it('uses reps for bodyweight exercises', () => {
+    expect(progress([workout(1, 'pullup', [set(0, 9), set(0, 7)])], 'pullup', 'lb'))
+      .toEqual({ measure: 'reps', points: [{ date: 1, value: 9 }] })
+  })
+
+  it('gives one point when a workout lists the exercise twice', () => {
+    const w = workout(1, 'bench', [set(135, 8)])
+    w.exercises.push({ exerciseId: 'bench', sets: [set(155, 3)] })
+    expect(progress([w], 'bench', 'lb').points).toEqual([{ date: 1, value: 155 }])
+  })
+
+  it('is empty with nothing logged', () => {
+    expect(progress([], 'bench', 'lb').points).toEqual([])
+  })
+})
+
+describe('switching unit', () => {
+  it('converts for display without changing stored workouts', () => {
+    const stored = [...lifts].reverse()
+    const before = structuredClone(stored)
+
+    expect(personalBest(stored, 'bench', 'kg')?.weight).toBe(66)
+    expect(progress(stored, 'bench', 'kg').points.map(p => p.value)).toEqual([61, 66])
+    expect(stored).toEqual(before)
+  })
+})

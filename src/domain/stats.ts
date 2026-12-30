@@ -1,0 +1,68 @@
+import type { SetEntry, Unit, Workout } from '../types'
+import { convert, LB_PER_KG } from './units'
+
+export type Measure = 'weight' | 'reps'
+
+interface Session {
+  date: number
+  sets: SetEntry[]
+}
+
+// The done sets of one exercise in each finished workout, oldest first.
+function sessions(workouts: Workout[], exerciseId: string): Session[] {
+  return workouts
+    .filter(w => w.status === 'finished')
+    .map(w => ({
+      date: w.startedAt,
+      sets: w.exercises.filter(e => e.exerciseId === exerciseId).flatMap(e => e.sets.filter(s => s.done)),
+    }))
+    .filter(session => session.sets.length > 0)
+    .sort((a, b) => a.date - b.date)
+}
+
+function measureOf(history: Session[]): Measure {
+  return history.some(session => session.sets.some(s => s.weight > 0)) ? 'weight' : 'reps'
+}
+
+// Unrounded, so sets logged in different units compare by their real weight.
+const realWeight = (s: SetEntry) => (s.unit === 'kg' ? s.weight * LB_PER_KG : s.weight)
+
+// Positive when a beats b.
+function compare(measure: Measure, a: SetEntry, b: SetEntry): number {
+  const byWeight = measure === 'weight' ? realWeight(a) - realWeight(b) : 0
+  return byWeight || a.reps - b.reps
+}
+
+// The first of equally good sets wins.
+function topSet(measure: Measure, sets: SetEntry[]): SetEntry {
+  return sets.reduce((best, s) => (compare(measure, s, best) > 0 ? s : best))
+}
+
+export function personalBest(
+  workouts: Workout[],
+  exerciseId: string,
+  unit: Unit,
+): { measure: Measure; weight: number; reps: number; date: number } | null {
+  const history = sessions(workouts, exerciseId)
+  if (history.length === 0) return null
+
+  const measure = measureOf(history)
+  const tops = history.map(({ date, sets }) => ({ date, set: topSet(measure, sets) }))
+  // History is oldest first, so a full tie keeps the earliest date.
+  const best = tops.reduce((a, b) => (compare(measure, b.set, a.set) > 0 ? b : a))
+  return { measure, weight: convert(best.set.weight, best.set.unit, unit), reps: best.set.reps, date: best.date }
+}
+
+export function progress(
+  workouts: Workout[],
+  exerciseId: string,
+  unit: Unit,
+): { measure: Measure; points: { date: number; value: number }[] } {
+  const history = sessions(workouts, exerciseId)
+  const measure = measureOf(history)
+  const points = history.map(({ date, sets }) => {
+    const top = topSet(measure, sets)
+    return { date, value: measure === 'weight' ? convert(top.weight, top.unit, unit) : top.reps }
+  })
+  return { measure, points }
+}
