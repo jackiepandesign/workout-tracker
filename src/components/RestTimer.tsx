@@ -11,13 +11,13 @@ function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-/** Counts down to endsAt. Calls onChange with a new end, or with nothing to stop the rest. */
+/** Counts down to endsAt. Calls onChange, which returns false on failure, with a new end or with nothing to stop. */
 export default function RestTimer({
   endsAt,
   onChange,
 }: {
   endsAt: number
-  onChange: (endsAt?: number) => void | Promise<void>
+  onChange: (endsAt?: number) => Promise<boolean>
 }) {
   const [end, change] = useSaved<number | undefined>(endsAt, onChange)
   const [, refresh] = useReducer((n: number) => n + 1, 0)

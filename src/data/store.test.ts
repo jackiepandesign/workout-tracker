@@ -1,3 +1,4 @@
+import type { SetEntry } from '../types'
 import { db } from './db'
 import { MUSCLE_GROUPS, STARTER_EXERCISES } from './starterExercises'
 import {
@@ -32,11 +33,16 @@ afterEach(() => {
 
 const workout = async (id: string) => (await db.workouts.get(id))!
 
+const plain = ({ weight, unit, reps, done }: SetEntry): SetEntry => ({ weight, unit, reps, done })
+const exerciseId = async (id: string, index: number) => (await workout(id)).exercises[index].id
+const setId = async (id: string, exercise: number, index: number) =>
+  (await workout(id)).exercises[exercise].sets[index].id
+
 /** A finished bench press workout with one done set. */
 async function logBench(weight: number, reps: number): Promise<string> {
   const id = await startWorkout()
   await addExercise(id, 'bench-press')
-  await updateSet(id, 0, 0, { weight, reps, done: true })
+  await updateSet(id, await setId(id, 0, 0), { weight, reps, done: true })
   await finish(id)
   return id
 }
@@ -102,7 +108,7 @@ describe('starting a workout', () => {
     const w = await workout(await startWorkout('push'))
 
     expect(w.name).toBe('Push day')
-    expect(w.exercises).toEqual([
+    expect(w.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.map(plain) }))).toEqual([
       { exerciseId: 'bench-press', sets: Array(4).fill({ weight: 135, unit: 'lb', reps: 8, done: false }) },
     ])
   })
@@ -120,7 +126,7 @@ describe('logging', () => {
   it('keeps a done set and the rest end time after the database is reopened', async () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
-    await updateSet(id, 0, 0, { done: true })
+    await updateSet(id, await setId(id, 0, 0), { done: true })
     const endsAt = Date.now() + 90_000
     await setRest(id, endsAt)
 
@@ -145,7 +151,7 @@ describe('logging', () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
 
-    expect((await workout(id)).exercises[0].sets).toEqual(
+    expect((await workout(id)).exercises[0].sets.map(plain)).toEqual(
       Array(3).fill({ weight: 0, unit: 'kg', reps: 8, done: false }),
     )
   })
@@ -154,7 +160,10 @@ describe('logging', () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
 
-    await Promise.all([updateSet(id, 0, 0, { done: true }), updateSet(id, 0, 1, { reps: 5 })])
+    const first = await setId(id, 0, 0)
+    const second = await setId(id, 0, 1)
+
+    await Promise.all([updateSet(id, first, { done: true }), updateSet(id, second, { reps: 5 })])
 
     const { sets } = (await workout(id)).exercises[0]
     expect(sets[0].done).toBe(true)
@@ -164,49 +173,50 @@ describe('logging', () => {
   it('copies the last set, not done', async () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
-    await updateSet(id, 0, 2, { weight: 145, reps: 6, done: true })
-    await addSet(id, 0)
+    await updateSet(id, await setId(id, 0, 2), { weight: 145, reps: 6, done: true })
+    await addSet(id, await exerciseId(id, 0))
 
-    expect((await workout(id)).exercises[0].sets[3]).toEqual({ weight: 145, unit: 'lb', reps: 6, done: false })
+    expect(plain((await workout(id)).exercises[0].sets[3])).toEqual({ weight: 145, unit: 'lb', reps: 6, done: false })
   })
 
   it('adds a set from history when none are left', async () => {
     await logBench(135, 5)
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
-    for (let i = 0; i < 3; i++) await removeSet(id, 0, 0)
-    await addSet(id, 0)
+    for (let i = 0; i < 3; i++) await removeSet(id, await setId(id, 0, 0))
+    await addSet(id, await exerciseId(id, 0))
 
-    expect((await workout(id)).exercises[0].sets).toEqual([{ weight: 135, unit: 'lb', reps: 5, done: false }])
+    expect((await workout(id)).exercises[0].sets.map(plain)).toEqual([{ weight: 135, unit: 'lb', reps: 5, done: false }])
   })
 
   it('adds a default set when none are left and there is no history', async () => {
     const id = await startWorkout()
     await addExercise(id, 'deadlift')
-    for (let i = 0; i < 3; i++) await removeSet(id, 0, 0)
-    await addSet(id, 0)
+    for (let i = 0; i < 3; i++) await removeSet(id, await setId(id, 0, 0))
+    await addSet(id, await exerciseId(id, 0))
 
-    expect((await workout(id)).exercises[0].sets).toEqual([{ weight: 0, unit: 'lb', reps: 8, done: false }])
+    expect((await workout(id)).exercises[0].sets.map(plain)).toEqual([{ weight: 0, unit: 'lb', reps: 8, done: false }])
   })
 
-  it('removes the chosen set and exercise, and ignores indexes that do not exist', async () => {
+  it('removes the chosen set and exercise, and ignores ids that are gone', async () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
     await addExercise(id, 'deadlift')
-    await updateSet(id, 0, 1, { reps: 5 })
+    await updateSet(id, await setId(id, 0, 1), { reps: 5 })
 
-    await removeSet(id, 0, 0)
-    await removeSet(id, 0, -1)
-    await removeExercise(id, -1)
-    await updateSet(id, 5, 0, { done: true })
-    await addSet(id, 5)
+    const gone = await setId(id, 0, 0)
+    await removeSet(id, gone)
+    await removeSet(id, gone)
+    await updateSet(id, gone, { done: true })
+    await removeExercise(id, 'gone')
+    await addSet(id, 'gone')
 
     expect((await workout(id)).exercises.map((e) => e.sets.map((s) => s.reps))).toEqual([
       [5, 8],
       [8, 8, 8],
     ])
 
-    await removeExercise(id, 0)
+    await removeExercise(id, await exerciseId(id, 0))
     expect((await workout(id)).exercises.map((e) => e.exerciseId)).toEqual(['deadlift'])
   })
 })
@@ -224,7 +234,7 @@ describe('finishing', () => {
   it('keeps only done sets and drops the rest timer', async () => {
     const id = await startWorkout()
     await addExercise(id, 'bench-press')
-    await updateSet(id, 0, 0, { done: true })
+    await updateSet(id, await setId(id, 0, 0), { done: true })
     await setRest(id, 1000)
 
     expect(await finish(id)).toBe(true)
@@ -240,10 +250,10 @@ describe('finishing', () => {
     const before = await workout(id)
 
     await addExercise(id, 'deadlift')
-    await updateSet(id, 0, 0, { weight: 1 })
-    await addSet(id, 0)
-    await removeSet(id, 0, 0)
-    await removeExercise(id, 0)
+    await updateSet(id, await setId(id, 0, 0), { weight: 1 })
+    await addSet(id, await exerciseId(id, 0))
+    await removeSet(id, await setId(id, 0, 0))
+    await removeExercise(id, await exerciseId(id, 0))
     await setRest(id, 1000)
     expect(await finish(id)).toBe(true)
 
@@ -268,9 +278,9 @@ describe('previous sets', () => {
     now.mockReturnValue(3000)
     const active = await startWorkout()
     await addExercise(active, 'bench-press')
-    await updateSet(active, 0, 0, { weight: 200, done: true })
+    await updateSet(active, await setId(active, 0, 0), { weight: 200, done: true })
 
-    expect(await previousSets('bench-press')).toEqual([{ weight: 145, unit: 'lb', reps: 6, done: true }])
+    expect((await previousSets('bench-press'))?.map(plain)).toEqual([{ weight: 145, unit: 'lb', reps: 6, done: true }])
     expect(await previousSets('deadlift')).toBeUndefined()
   })
 })
@@ -296,6 +306,27 @@ describe('exercises and settings', () => {
 })
 
 describe('ids', () => {
+  it('are given to every exercise and set, and never copied', async () => {
+    await logBench(135, 8)
+    await saveRoutine({
+      id: 'push',
+      name: 'Push day',
+      items: [
+        { exerciseId: 'bench-press', targetSets: 3 },
+        { exerciseId: 'bench-press', targetSets: 2 },
+      ],
+    })
+    const id = await startWorkout('push')
+    await addExercise(id, 'bench-press')
+    await addSet(id, await exerciseId(id, 0))
+
+    const all = (await db.workouts.toArray()).flatMap((w) => w.exercises.flatMap((e) => [e.id, ...e.sets.map((s) => s.id)]))
+    // One exercise with one set in history, then three exercises with 4, 2 and 3 sets.
+    expect(all).toHaveLength(2 + 3 + 9)
+    expect(all.every(Boolean)).toBe(true)
+    expect(new Set(all).size).toBe(all.length)
+  })
+
   it('are unique without crypto.randomUUID, as on a plain http address', () => {
     const real = globalThis.crypto
     vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) })

@@ -1,10 +1,10 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Exercise, Routine, Settings, Workout } from '../types'
+import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
 
 export const db = new Dexie('workout-tracker') as Dexie & {
   exercises: EntityTable<Exercise, 'id'>
   routines: EntityTable<Routine, 'id'>
-  workouts: EntityTable<Workout, 'id'>
+  workouts: EntityTable<StoredWorkout, 'id'>
   settings: EntityTable<Settings, 'id'>
 }
 

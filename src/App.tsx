@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import RestTimer from './components/RestTimer'
+import SaveError from './components/SaveError'
 import { activeWorkout, setRest } from './data/store'
 import { useRoute } from './router'
 import ActiveWorkout from './screens/ActiveWorkout'
@@ -33,6 +34,19 @@ export default function App() {
   // Here and not in ActiveWorkout, so that a rest still counts down and beeps on the other tabs.
   const active = useLiveQuery(activeWorkout)
   const restEndsAt = active?.restEndsAt
+  const [restFailed, setRestFailed] = useState(false)
+
+  async function changeRest(workoutId: string, endsAt?: number) {
+    try {
+      await setRest(workoutId, endsAt)
+      setRestFailed(false)
+      return true
+    } catch (e) {
+      console.error(e)
+      setRestFailed(true)
+      return false
+    }
+  }
 
   // A new screen starts at the top, not where the last one was scrolled to.
   useEffect(() => {
@@ -42,10 +56,11 @@ export default function App() {
   return (
     <>
       <main className={restEndsAt === undefined ? 'screen' : 'screen screen-resting'}>
+        {restFailed && <SaveError onDismiss={() => setRestFailed(false)} />}
         {renderScreen(tab, section, id)}
       </main>
       {active && restEndsAt !== undefined && (
-        <RestTimer key={active.id} endsAt={restEndsAt} onChange={(endsAt) => setRest(active.id, endsAt)} />
+        <RestTimer key={active.id} endsAt={restEndsAt} onChange={(endsAt) => changeRest(active.id, endsAt)} />
       )}
       <nav className="tabbar" aria-label="Main">
         {TABS.map(({ id, label, icon }) => (

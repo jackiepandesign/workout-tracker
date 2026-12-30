@@ -22,6 +22,20 @@ export interface Workout {
   exercises: WorkoutExercise[]
 }
 
+/** Workouts as saved. The ids are unique and never reused, so an edit cannot reach the wrong set. */
+export interface StoredSet extends SetEntry {
+  id: string
+}
+
+export interface StoredExercise extends WorkoutExercise {
+  id: string
+  sets: StoredSet[]
+}
+
+export interface StoredWorkout extends Workout {
+  exercises: StoredExercise[]
+}
+
 export interface Exercise {
   id: string
   name: string

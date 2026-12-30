@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseAmount, step as stepBy } from '../domain/units'
 import { useSaved } from './useSaved'
 
@@ -18,7 +18,8 @@ export default function Stepper({
   step: number
   /** Rejects typed fractions. */
   whole?: boolean
-  onChange: (value: number) => void | Promise<void>
+  /** Saves the value; false if that failed. */
+  onChange: (value: number) => Promise<boolean>
 }) {
   const [current, change] = useSaved(value, onChange)
   // What is being typed; undefined when nothing is.
@@ -34,6 +35,13 @@ export default function Stepper({
     setDraft(undefined)
     if (next !== current) change(next)
   }
+
+  // Leaving the screen, unlike leaving the field, reports no blur. So save what was typed on unmount too.
+  const leave = useRef(() => {})
+  useEffect(() => {
+    leave.current = () => commit(entered())
+  })
+  useEffect(() => () => leave.current(), [])
 
   return (
     <div className="stepper">

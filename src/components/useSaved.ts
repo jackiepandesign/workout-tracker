@@ -5,26 +5,27 @@ const GIVE_UP_MS = 500
 /**
  * A stored value that changes on screen at once. Live queries report a save a moment later, and by then the
  * next tap may already have happened, so the new value is shown and built on until the stored one catches up.
+ * When save reports false, nothing was stored and the stored value shows again.
  */
-export function useSaved<T>(stored: T, save: (value: T) => void | Promise<void>): [T, (value: T) => void] {
+export function useSaved<T>(stored: T, save: (value: T) => Promise<boolean>): [T, (value: T) => void] {
   const [ahead, setAhead] = useState<{ value: T }>()
   const [saving, setSaving] = useState(0)
 
   useEffect(() => {
     if (!ahead || saving > 0) return
-    // A save that failed, or was overtaken by another change, never shows up here. Then the stored value wins.
+    // A value that was overtaken by another change never shows up here. Then the stored value wins.
     const timer = setTimeout(() => setAhead(undefined), ahead.value === stored ? 0 : GIVE_UP_MS)
     return () => clearTimeout(timer)
   }, [ahead, saving, stored])
 
   async function change(value: T) {
-    setAhead({ value })
+    const mine = { value }
+    setAhead(mine)
     setSaving((n) => n + 1)
-    try {
-      await save(value)
-    } finally {
-      setSaving((n) => n - 1)
-    }
+    const ok = await save(value)
+    setSaving((n) => n - 1)
+    // A later tap may have gone on from this value; that one is saved on its own.
+    if (!ok) setAhead((latest) => (latest === mine ? undefined : latest))
   }
 
   return [ahead ? ahead.value : stored, change]

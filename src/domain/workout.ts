@@ -25,12 +25,12 @@ export function summarizeSets(sets: SetEntry[], unit: Unit): string {
   return weights[0] > 0 ? `${weights[0]} × ${reps}` : reps
 }
 
-export function finishWorkout(w: Workout, now: number): Workout | null {
+export function finishWorkout<W extends Workout>(w: W, now: number): W | null {
   const exercises = w.exercises
     .map(e => ({ ...e, sets: e.sets.filter(s => s.done) }))
     .filter(e => e.sets.length > 0)
   if (exercises.length === 0) return null
 
   const { restEndsAt: _, ...rest } = w
-  return { ...rest, status: 'finished', finishedAt: now, exercises }
+  return { ...rest, status: 'finished', finishedAt: now, exercises } as W
 }

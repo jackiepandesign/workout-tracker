@@ -1,4 +1,4 @@
-import type { Routine, SetEntry, Settings, Workout } from '../types'
+import type { Routine, SetEntry, Settings, StoredSet, StoredWorkout } from '../types'
 import { finishWorkout, prefillSets } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
@@ -41,13 +41,13 @@ export async function previousSets(exerciseId: string): Promise<SetEntry[] | und
 }
 
 /** There is at most one. */
-export function activeWorkout(): Promise<Workout | undefined> {
+export function activeWorkout(): Promise<StoredWorkout | undefined> {
   return db.workouts.where('status').equals('active').first()
 }
 
-async function prefilled(exerciseId: string, count: number): Promise<SetEntry[]> {
+async function prefilled(exerciseId: string, count: number): Promise<StoredSet[]> {
   const { unit } = await readSettings()
-  return prefillSets(await previousSets(exerciseId), count, unit)
+  return prefillSets(await previousSets(exerciseId), count, unit).map((set) => ({ ...set, id: newId() }))
 }
 
 export function startWorkout(routineId?: string): Promise<string> {
@@ -64,10 +64,10 @@ export function startWorkout(routineId?: string): Promise<string> {
 
     const exercises = []
     for (const { exerciseId, targetSets } of routine?.items ?? []) {
-      exercises.push({ exerciseId, sets: await prefilled(exerciseId, targetSets) })
+      exercises.push({ id: newId(), exerciseId, sets: await prefilled(exerciseId, targetSets) })
     }
 
-    const workout: Workout = {
+    const workout: StoredWorkout = {
       id: newId(),
       name: routine?.name ?? 'Workout',
       status: 'active',
@@ -80,7 +80,7 @@ export function startWorkout(routineId?: string): Promise<string> {
 }
 
 /** Reads, changes and saves the active workout in one step. Finished workouts are left alone. */
-function editActive(workoutId: string, edit: (w: Workout) => void | Promise<void>): Promise<void> {
+function editActive(workoutId: string, edit: (w: StoredWorkout) => void | Promise<void>): Promise<void> {
   return db.transaction('rw', db.workouts, db.settings, async () => {
     const workout = await db.workouts.get(workoutId)
     if (workout?.status !== 'active') return
@@ -91,43 +91,38 @@ function editActive(workoutId: string, edit: (w: Workout) => void | Promise<void
 
 export function addExercise(workoutId: string, exerciseId: string): Promise<void> {
   return editActive(workoutId, async (w) => {
-    w.exercises.push({ exerciseId, sets: await prefilled(exerciseId, DEFAULT_SET_COUNT) })
+    w.exercises.push({ id: newId(), exerciseId, sets: await prefilled(exerciseId, DEFAULT_SET_COUNT) })
   })
 }
 
-export function updateSet(
-  workoutId: string,
-  exerciseIndex: number,
-  setIndex: number,
-  patch: Partial<SetEntry>,
-): Promise<void> {
+export function updateSet(workoutId: string, setId: string, patch: Partial<SetEntry>): Promise<void> {
   return editActive(workoutId, (w) => {
-    const set = w.exercises[exerciseIndex]?.sets[setIndex]
+    const set = w.exercises.flatMap((e) => e.sets).find((s) => s.id === setId)
     if (set) Object.assign(set, patch)
   })
 }
 
-export function addSet(workoutId: string, exerciseIndex: number): Promise<void> {
+/** Takes the id of the exercise within the workout, not its exerciseId. */
+export function addSet(workoutId: string, id: string): Promise<void> {
   return editActive(workoutId, async (w) => {
-    const exercise = w.exercises[exerciseIndex]
+    const exercise = w.exercises.find((e) => e.id === id)
     if (!exercise) return
     const last = exercise.sets.at(-1)
-    const next = last ? [{ ...last, done: false }] : await prefilled(exercise.exerciseId, 1)
+    const next = last ? [{ ...last, id: newId(), done: false }] : await prefilled(exercise.exerciseId, 1)
     exercise.sets.push(...next)
   })
 }
 
-export function removeSet(workoutId: string, exerciseIndex: number, setIndex: number): Promise<void> {
+export function removeSet(workoutId: string, setId: string): Promise<void> {
   return editActive(workoutId, (w) => {
-    const sets = w.exercises[exerciseIndex]?.sets
-    // splice would count a negative index from the end.
-    if (sets?.[setIndex]) sets.splice(setIndex, 1)
+    for (const exercise of w.exercises) exercise.sets = exercise.sets.filter((s) => s.id !== setId)
   })
 }
 
-export function removeExercise(workoutId: string, exerciseIndex: number): Promise<void> {
+/** Takes the id of the exercise within the workout, not its exerciseId. */
+export function removeExercise(workoutId: string, id: string): Promise<void> {
   return editActive(workoutId, (w) => {
-    if (w.exercises[exerciseIndex]) w.exercises.splice(exerciseIndex, 1)
+    w.exercises = w.exercises.filter((e) => e.id !== id)
   })
 }
 

@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { unlockBeep } from '../components/beep'
 import ExercisePicker from '../components/ExercisePicker'
+import SaveError from '../components/SaveError'
 import Stepper from '../components/Stepper'
 import { db } from '../data/db'
 import {
@@ -17,17 +18,29 @@ import {
   setRest,
   updateSet,
 } from '../data/store'
+import { useSaved } from '../components/useSaved'
 import { exerciseLabels } from '../domain/labels'
 import { convert } from '../domain/units'
 import { summarizeSets } from '../domain/workout'
 import { navigate } from '../router'
-import type { SetEntry, Settings, Unit, Workout, WorkoutExercise } from '../types'
+import type { SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout, Unit, WorkoutExercise } from '../types'
 import WorkoutHome from './WorkoutHome'
 
 const WEIGHT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 }
 const REPS_STEP = 1
 
-type Save = (change: () => Promise<void>) => Promise<void>
+// The second tap of a double tap comes within this time.
+const DOUBLE_TAP_MS = 500
+
+/** What the rows need to change the workout. The functions return false when nothing was saved. */
+interface Actions {
+  /** The key names what is changed, so that a failure is forgotten only when the same change succeeds. */
+  save: (key: string, change: () => Promise<void>) => Promise<boolean>
+  editSet: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
+  toggleDone: (setId: string, done: boolean) => Promise<boolean>
+  /** Like save, but ignores the second tap of a double tap, which can land on what moved into the gap. */
+  remove: (key: string, change: () => Promise<void>) => void
+}
 
 /** Saves a number that is still being typed: leaving the field saves it, and not every tap leaves the field. */
 function saveTyping() {
@@ -72,14 +85,14 @@ function Logger({
   names,
   onLeaving,
 }: {
-  workout: Workout
+  workout: StoredWorkout
   settings: Settings
   names: Map<string, string>
   onLeaving: (leaving: boolean) => void
 }) {
   const [picking, setPicking] = useState(false)
   const [asking, setAsking] = useState<'finish' | 'discard'>()
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState<string[]>([])
   const labels = exerciseLabels(
     workout.exercises.map((e) => e.exerciseId),
     names,
@@ -87,21 +100,67 @@ function Logger({
   const { done, notDone } = countSets(workout.exercises)
 
   // Changes are saved one at a time in the order of the taps. Settles when the latest one is saved.
-  const saved = useRef(Promise.resolve())
+  const saved = useRef(Promise.resolve(true))
+  // Failed changes of a weight or reps that no Done or Finish has been held back for yet.
+  const failedEdits = useRef(new Set<string>())
+  const lastRemoval = useRef(-Infinity)
 
-  const save: Save = (change) => {
+  const save: Actions['save'] = (key, change) => {
     saved.current = saved.current.then(change).then(
-      () => setError(''),
+      () => {
+        setFailed((keys) => keys.filter((k) => k !== key))
+        return true
+      },
       (e) => {
         console.error(e)
-        setError('The last change could not be saved. Try again.')
+        setFailed((keys) => [...keys.filter((k) => k !== key), key])
+        return false
       },
     )
     return saved.current
   }
 
+  const editSet: Actions['editSet'] = (setId, patch) => {
+    const key = `${setId} ${Object.keys(patch)}`
+    return save(key, async () => {
+      failedEdits.current.add(key)
+      await updateSet(workout.id, setId, patch)
+      failedEdits.current.delete(key)
+    })
+  }
+
+  /**
+   * True if an edit has failed, of one set or of any. Asking clears it: the action is held back once, and with
+   * the message and the old number on screen the user can go on by tapping again.
+   */
+  function takeFailedEdit(setId = ''): boolean {
+    const keys = [...failedEdits.current].filter((key) => key.startsWith(setId))
+    for (const key of keys) failedEdits.current.delete(key)
+    return keys.length > 0
+  }
+
+  const toggleDone: Actions['toggleDone'] = async (setId, nowDone) => {
+    const restEndsAt = Date.now() + settings.restSeconds * 1000
+    saveTyping()
+    if (nowDone) unlockBeep()
+    let heldBack = false
+    const ok = await save(`${setId} done`, async () => {
+      heldBack = nowDone && takeFailedEdit(setId)
+      if (heldBack) return
+      await updateSet(workout.id, setId, { done: nowDone })
+      if (nowDone) await setRest(workout.id, restEndsAt)
+    })
+    return ok && !heldBack
+  }
+
+  const remove: Actions['remove'] = (key, change) => {
+    const sinceLast = performance.now() - lastRemoval.current
+    lastRemoval.current = performance.now()
+    if (sinceLast > DOUBLE_TAP_MS) save(key, change)
+  }
+
   function leave(path: string, change: () => Promise<unknown>) {
-    return save(async () => {
+    return save('leave', async () => {
       onLeaving(true)
       try {
         // False means there was nothing to finish; the workout is still here.
@@ -117,10 +176,16 @@ function Logger({
   const finishNow = () => leave('/history', () => finish(workout.id))
   const discard = () => leave('/workout', () => deleteWorkout(workout.id))
 
-  async function tapFinish() {
+  /** Saves what is being typed and waits for all changes. False if an edit was lost. */
+  async function typingSaved(): Promise<boolean> {
     saveTyping()
-    // A set marked done just now may not be on screen yet, so count what is stored.
     await saved.current
+    return !takeFailedEdit()
+  }
+
+  async function tapFinish() {
+    if (!(await typingSaved())) return
+    // A set marked done just now may not be on screen yet, so count what is stored.
     const latest = countSets((await activeWorkout())?.exercises ?? [])
     if (latest.done > 0 && latest.notDone === 0) finishNow()
     else setAsking('finish')
@@ -129,22 +194,23 @@ function Logger({
   return (
     <>
       <h1 className="page-title">{workout.name}</h1>
-      {error && (
-        <p className="error save-error" role="alert">
-          {error}
-        </p>
+      {failed.length > 0 && (
+        <SaveError
+          onDismiss={() => {
+            setFailed([])
+            failedEdits.current.clear()
+          }}
+        />
       )}
       {workout.exercises.length === 0 && <p className="muted">Add your first exercise to start logging.</p>}
       {workout.exercises.map((exercise, i) => (
         <ExerciseCard
-          // Labels are unique, and unlike the index they stay with an exercise when one above it is removed.
-          key={`${exercise.exerciseId} ${labels[i]}`}
+          key={exercise.id}
           workoutId={workout.id}
           exercise={exercise}
-          index={i}
           label={labels[i]}
           settings={settings}
-          save={save}
+          actions={{ save, editSet, toggleDone, remove }}
         />
       ))}
       <button type="button" className="btn btn-block" onClick={() => setPicking(true)}>
@@ -178,9 +244,8 @@ function Logger({
               : 'All sets are done.'
           }
           confirm="Finish workout"
-          onConfirm={() => {
-            saveTyping()
-            return finishNow()
+          onConfirm={async () => {
+            if (await typingSaved()) finishNow()
           }}
           onCancel={() => setAsking(undefined)}
         />
@@ -199,7 +264,7 @@ function Logger({
         <ExercisePicker
           onPick={(exerciseId) => {
             setPicking(false)
-            save(() => addExercise(workout.id, exerciseId))
+            save('add exercise', () => addExercise(workout.id, exerciseId))
           }}
           onClose={() => setPicking(false)}
         />
@@ -211,20 +276,18 @@ function Logger({
 function ExerciseCard({
   workoutId,
   exercise,
-  index,
   label,
   settings,
-  save,
+  actions,
 }: {
   workoutId: string
-  exercise: WorkoutExercise
-  index: number
+  exercise: StoredExercise
   label: string
   settings: Settings
-  save: Save
+  actions: Actions
 }) {
-  const { exerciseId, sets } = exercise
-  const { unit, restSeconds } = settings
+  const { id, exerciseId, sets } = exercise
+  const { unit } = settings
   // Read once, not live: history cannot change during a workout, and searching it on every tap would be slow.
   const [previous, setPrevious] = useState<SetEntry[]>()
   const [confirming, setConfirming] = useState(false)
@@ -234,20 +297,7 @@ function ExerciseCard({
     previousSets(exerciseId).then(setPrevious)
   }, [exerciseId])
 
-  function toggleDone(setIndex: number, nowDone: boolean) {
-    const restEndsAt = Date.now() + restSeconds * 1000
-    saveTyping()
-    if (nowDone) unlockBeep()
-    save(async () => {
-      await updateSet(workoutId, index, setIndex, { done: nowDone })
-      if (nowDone) await setRest(workoutId, restEndsAt)
-    })
-  }
-
-  function remove() {
-    setConfirming(false)
-    save(() => removeExercise(workoutId, index))
-  }
+  const removeThis = () => removeExercise(workoutId, id)
 
   return (
     <section className="card exercise-card" aria-label={label}>
@@ -257,16 +307,16 @@ function ExerciseCard({
       </div>
       {sets.map((set, i) => (
         <SetRow
-          key={i}
+          key={set.id}
           number={i + 1}
           label={`${label} set ${i + 1}`}
           set={set}
           unit={unit}
-          onChange={(patch) => save(() => updateSet(workoutId, index, i, patch))}
-          onToggle={() => toggleDone(i, !set.done)}
+          onChange={(patch) => actions.editSet(set.id, patch)}
+          onToggle={(done) => actions.toggleDone(set.id, done)}
           onRemove={() => {
             saveTyping()
-            save(() => removeSet(workoutId, index, i))
+            actions.remove(`remove ${set.id}`, () => removeSet(workoutId, set.id))
           }}
         />
       ))}
@@ -276,7 +326,10 @@ function ExerciseCard({
           confirm="Yes, remove"
           cancel="Keep exercise"
           danger
-          onConfirm={remove}
+          onConfirm={() => {
+            setConfirming(false)
+            actions.save(`remove ${id}`, removeThis)
+          }}
           onCancel={() => setConfirming(false)}
         />
       ) : (
@@ -287,7 +340,7 @@ function ExerciseCard({
             aria-label={`Add set to ${label}`}
             onClick={() => {
               saveTyping()
-              save(() => addSet(workoutId, index))
+              actions.save(`add set ${id}`, () => addSet(workoutId, id))
             }}
           >
             Add set
@@ -296,7 +349,7 @@ function ExerciseCard({
             type="button"
             className="btn btn-danger"
             aria-label={`Remove ${label}`}
-            onClick={() => (done > 0 ? setConfirming(true) : remove())}
+            onClick={() => (done > 0 ? setConfirming(true) : actions.remove(`remove ${id}`, removeThis))}
           >
             Remove
           </button>
@@ -317,14 +370,16 @@ function SetRow({
 }: {
   number: number
   label: string
-  set: SetEntry
+  set: StoredSet
   unit: Unit
-  onChange: (patch: Partial<SetEntry>) => Promise<void>
-  onToggle: () => void
+  onChange: (patch: Partial<SetEntry>) => Promise<boolean>
+  onToggle: (done: boolean) => Promise<boolean>
   onRemove: () => void
 }) {
+  const [done, setDone] = useSaved(set.done, onToggle)
+
   return (
-    <div className={set.done ? 'set-row set-row-done' : 'set-row'} role="group" aria-label={label}>
+    <div className={done ? 'set-row set-row-done' : 'set-row'} role="group" aria-label={label}>
       <div className="set-side">
         <span className="set-number" aria-hidden="true">
           {number}
@@ -352,10 +407,10 @@ function SetRow({
       </div>
       <button
         type="button"
-        className={set.done ? 'btn btn-primary set-done' : 'btn set-done'}
+        className={done ? 'btn btn-primary set-done' : 'btn set-done'}
         aria-label={`Done, ${label}`}
-        aria-pressed={set.done}
-        onClick={onToggle}
+        aria-pressed={done}
+        onClick={() => setDone(!done)}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12.5l4.5 4.5L19 7.5" />
