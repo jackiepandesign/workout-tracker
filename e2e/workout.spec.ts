@@ -1047,6 +1047,40 @@ for (const [width, height] of [
   })
 }
 
+test('keeps the exercise name in view with the open set on a small phone, where both fit', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const backup = JSON.parse(madeUpBackup(599).replaceAll(LONG_NAME, 'Incline bench press').replaceAll(LONG_NOTE, 'Close grip'))
+  // Shorter numbers, so that no line wraps.
+  for (const workout of backup.workouts) for (const set of workout.exercises[0].sets) set.weight = 135
+  const active = backup.workouts.at(-1)
+  active.exercises[0].sets[0].done = false
+  delete active.restEndsAt
+  await restore(page, JSON.stringify(backup))
+  await page.goto('./#/workout/active')
+  const name = heading(page, 'Incline bench press')
+  const openSet = (set: number) => page.getByRole('group', { name: `Incline bench press set ${set}` })
+  const bothInView = async (set: number) => {
+    await expect(name).toBeInViewport({ ratio: 1 })
+    await expect(openSet(set)).toBeInViewport({ ratio: 1 })
+    const top = (await restTimer(page).isVisible()) ? restTimer(page) : doneButton(page, set, 'Incline bench press')
+    const { y, height } = await box(openSet(set))
+    expect(y + height).toBeLessThanOrEqual((await box(top)).y)
+  }
+  await bothInView(1)
+
+  // Back to the name also after scrolling away from it.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await logSet(page, 1, 'Incline bench press')
+  await expect(restTimer(page)).toBeVisible()
+  await bothInView(2)
+
+  // They no longer fit, and the set matters more.
+  await logSet(page, 2, 'Incline bench press')
+  await expect(openSet(3)).toBeInViewport({ ratio: 1 })
+  const { y, height } = await box(openSet(3))
+  expect(y + height).toBeLessThanOrEqual((await box(restTimer(page))).y)
+})
+
 test('a double tap on the last Done leaves the next exercise alone', async ({ page }) => {
   await restore(page, madeUpBackup(599))
   await page.goto('./#/workout/active')

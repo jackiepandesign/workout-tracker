@@ -21,7 +21,14 @@ export default function WorkoutEditor({ id }: { id: string }) {
   const exercises = useLiveQuery(async () => new Map((await db.exercises.toArray()).map((e) => [e.id, e])))
 
   useEffect(() => {
-    Promise.all([db.workouts.get(id), readSettings()]).then(([workout, { unit }]) => setFound({ workout, unit }))
+    Promise.all([db.workouts.get(id), readSettings()]).then(
+      ([workout, { unit }]) => setFound({ workout, unit }),
+      (e) =>
+        // For the LoadBoundary around the screen.
+        setFound(() => {
+          throw e
+        }),
+    )
   }, [id])
 
   if (!found || !exercises) return null
@@ -74,7 +81,7 @@ function applyDraft(opened: StoredWorkout, draft: Draft, dayChanged: boolean): S
   const workout = { ...opened, exercises }
   // A backup that points at an exercise that is gone cannot be restored.
   if (!exercises.some((e) => e.id === workout.currentId)) delete workout.currentId
-  return dayChanged ? moveToDay(workout, draft.day) : workout
+  return dayChanged ? moveToDay(workout, draft.day, Date.now()) : workout
 }
 
 function Editor({

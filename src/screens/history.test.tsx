@@ -190,6 +190,33 @@ describe('history list', () => {
       expect(await month()).toBe('November 2026')
     })
 
+    it('after deleting the workout shows the month that was open', async () => {
+      const user = await leaveFromNovember()
+      await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
+      await user.click(await answerable('Yes, delete'))
+      expect(await month()).toBe('November 2026')
+      expect(screen.getByText('No workouts')).toBeVisible()
+      expect(screen.queryByRole('link', { name: /workout b/i })).not.toBeInTheDocument()
+    })
+
+    it('shows the list of the day that was open, until the day has one workout left', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: START + 9 * DAY })
+      await put('a', 0, [['squat', [set(100, 5)]]])
+      await put('b', 1 / 24, [['squat', [set(100, 5)]]])
+      const user = await open('/history')
+      await user.click(await screen.findByRole('button', { name: 'Tuesday, December 1, 2 workouts' }))
+      const day = () => screen.findByRole('list', { name: 'Tuesday, December 1' })
+      await user.click(within(await day()).getByRole('link', { name: /^Workout b/ }))
+      await user.click(await screen.findByRole('link', { name: 'All workouts' }))
+      expect(within(await day()).getAllByRole('link')).toHaveLength(2)
+
+      await user.click(within(await day()).getByRole('link', { name: /^Workout b/ }))
+      await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
+      await user.click(await answerable('Yes, delete'))
+      expect(await screen.findByRole('link', { name: 'Tuesday, December 1, 1 workout' })).toBeVisible()
+      expect(screen.queryByRole('list', { name: 'Tuesday, December 1' })).not.toBeInTheDocument()
+    })
+
     it('by the tab bar shows the current month', async () => {
       const user = await leaveFromNovember()
       await user.click(screen.getByRole('link', { name: 'History' }))

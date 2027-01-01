@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type ReactNode } from 'react'
+import LoadBoundary from './components/LoadBoundary'
 import RestTimer from './components/RestTimer'
 import SaveError from './components/SaveError'
 import { useSaveTypingOnHide } from './components/saveTyping'
@@ -18,10 +19,16 @@ import WorkoutHome from './screens/WorkoutHome'
 
 type Tab = 'workout' | 'history' | 'exercises' | 'settings'
 
-const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
-  { id: 'workout', label: 'Workout', icon: <path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" /> },
-  { id: 'history', label: 'History', icon: <path d="M12 7v5l3 2M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /> },
-  { id: 'exercises', label: 'Exercises', icon: <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /> },
+/** Back names the tab's own screen, for the ones opened from it. */
+const TABS: { id: Tab; label: string; back?: string; icon: ReactNode }[] = [
+  { id: 'workout', label: 'Workout', back: 'Back to workouts', icon: <path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" /> },
+  { id: 'history', label: 'History', back: 'Back to history', icon: <path d="M12 7v5l3 2M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /> },
+  {
+    id: 'exercises',
+    label: 'Exercises',
+    back: 'Back to exercises',
+    icon: <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />,
+  },
   { id: 'settings', label: 'Settings', icon: <path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6" /> },
 ]
 
@@ -37,9 +44,18 @@ export default function App() {
   const [section, id, action] = useRoute()
   // hasOwn, so that "#/constructor" does not find an inherited key.
   const tab = Object.hasOwn(TAB_FOR, section) ? TAB_FOR[section] : 'workout'
+  const current = TABS.find((t) => t.id === tab)!
 
   // Here and not in ActiveWorkout, so that a rest still counts down and beeps on the other tabs.
-  const stored = useLiveQuery(async () => ({ active: await activeWorkout() }))
+  const stored = useLiveQuery(async () => {
+    try {
+      return { active: await activeWorkout() }
+    } catch (e) {
+      // The screen below says what could not be loaded.
+      console.error(e)
+      return { active: undefined }
+    }
+  })
   const active = stored?.active
   const restEndsAt = active?.restEndsAt
   const [restFailed, setRestFailed] = useState(false)
@@ -76,7 +92,19 @@ export default function App() {
         {restFailed && <SaveError onDismiss={() => setRestFailed(false)} />}
         {/* Not in the editors, where a reload would lose the draft. */}
         {section !== 'routine' && !editing && !logging && <UpdateMessage />}
-        {renderScreen(tab, section, id, editing)}
+        <LoadBoundary
+          key={[section, id, action].join('/')}
+          header={<h1 className="page-title">{current.label}</h1>}
+          back={
+            (id ?? section === 'routine') && (
+              <a className="btn btn-block" href={`#/${tab}`}>
+                {current.back}
+              </a>
+            )
+          }
+        >
+          {renderScreen(tab, section, id, editing)}
+        </LoadBoundary>
         {/* Last, so that it moves no button under a thumb when it appears during a workout. */}
         {logging && <UpdateMessage />}
       </main>

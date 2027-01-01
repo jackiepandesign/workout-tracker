@@ -267,7 +267,16 @@ describe('the date', () => {
     await open('/history/older/edit')
     fireEvent.change(await date(), { target: { value: '2026-12-20' } })
     await save()
-    expect(await stored('older')).toStrictEqual({ ...open_, startedAt: at(12, 20) })
+    // Not at its time of day, which is still to come.
+    expect(await stored('older')).toStrictEqual({ ...open_, startedAt: NOW })
+  })
+
+  it('moved to today does not start in the future, and the workout stays the latest', async () => {
+    await open('/history/older/edit')
+    fireEvent.change(await date(), { target: { value: '2026-12-20' } })
+    await save()
+    expect(await stored('older')).toEqual({ ...older, startedAt: NOW - 65 * MINUTE, finishedAt: NOW })
+    expect(await previousSets('bench-press')).toMatchObject([{ weight: 135, reps: 8 }])
   })
 
   it.each([
@@ -440,4 +449,58 @@ it.each(['nothing', 'now'])('does not open an unknown or unfinished workout (%s)
   await open(`/history/${id}/edit`)
   expect(await screen.findByText('Workout not found.')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+})
+
+it.each([
+  ['workout', () => vi.spyOn(db.workouts, 'get')],
+  ['exercises', () => vi.spyOn(db.exercises, 'toArray')],
+])('says when the %s could not be read, with a way back and another try', async (_, spy) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const read = spy().mockRejectedValue(new Error('gone'))
+  await open()
+  expect(await screen.findByRole('alert')).toHaveTextContent('This could not be loaded.')
+  expect(screen.getByRole('link', { name: 'Back to history' })).toHaveAttribute('href', '#/history')
+  read.mockRestore()
+  await click('Try again')
+  expect(await date()).toHaveValue('2026-12-08')
+})
+
+describe('after an edit', () => {
+  it('the suggestion follows', async () => {
+    await db.workouts.put({ ...older, startedAt: at(12, 15), exercises: [{ id: 'o1', exerciseId: 'bench-press', sets: [set('o1s1', 135, 8), set('o1s2', 135, 8)] }] })
+    await db.routines.add({ id: 'r', name: 'R', items: [{ exerciseId: 'bench-press', targetSets: 2, targetReps: 8 }] })
+    await startWorkout('r')
+    await open('/workout/active')
+    expect(await screen.findByText('Try 140')).toBeVisible()
+
+    await act(async () => void (window.location.hash = '/history/older/edit'))
+    const user = userEvent.setup()
+    await date()
+    await click('Set 2: 135 lb × 8')
+    await type(user, 'Reps, Bench press set 2', '6')
+    await save()
+    await act(async () => void (window.location.hash = '/workout/active'))
+    expect(await screen.findByText('Aim for 8 on every set')).toBeVisible()
+    expect(screen.queryByText(/^Try/)).not.toBeInTheDocument()
+  })
+
+  it('the sets per muscle follow, also to another week', async () => {
+    await db.workouts.update('latest', { startedAt: at(12, 20, 9), finishedAt: at(12, 20, 10) })
+    await open('/history')
+    const legs = async () =>
+      within(await screen.findByRole('row', { name: /^Legs/ })).getAllByRole('cell').map((cell) => cell.textContent)
+    await waitFor(async () => expect(await legs()).toEqual(['1', '0']))
+
+    await act(async () => void (window.location.hash = '/history/latest/edit'))
+    await click('Add set to Squat')
+    await save()
+    await act(async () => void (window.location.hash = '/history'))
+    await waitFor(async () => expect(await legs()).toEqual(['2', '0']))
+
+    await act(async () => void (window.location.hash = '/history/latest/edit'))
+    fireEvent.change(await date(), { target: { value: '2026-12-14' } })
+    await save()
+    await act(async () => void (window.location.hash = '/history'))
+    await waitFor(async () => expect(await legs()).toEqual(['0', '2']))
+  })
 })

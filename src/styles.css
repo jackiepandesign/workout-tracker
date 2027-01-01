@@ -35,7 +35,8 @@
   font-size: 16px;
   line-height: 1.4;
 
-  /* Keeps a focused control clear of the bar at the bottom and the rest timer. */
+  /* Keeps a focused control clear of the status bar, the bar at the bottom and the rest timer. */
+  scroll-padding-top: env(safe-area-inset-top, 0px);
   scroll-padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-4));
 }
 
@@ -678,6 +679,15 @@ textarea {
   --bar-total: calc(var(--bar-height) + var(--safe-bottom) + var(--keyboard, 0px));
 }
 
+/* As much room as there is for the open set and the exercise's name. */
+:root:has(.log-bar) {
+  scroll-padding-bottom: calc(var(--bar-total) + var(--space-2));
+}
+
+:root:has(.log-bar-resting) {
+  scroll-padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-2));
+}
+
 /* The keyboard already covers the home indicator. */
 :root.keyboard-open {
   --safe-bottom: 0px;
@@ -766,6 +776,12 @@ textarea {
 
 .exercise > .note-field {
   margin-block: 0;
+}
+
+@media (max-height: 600px) {
+  .screen:has(.log-bar) .exercise {
+    gap: var(--space-2);
+  }
 }
 
 .exercise-title {

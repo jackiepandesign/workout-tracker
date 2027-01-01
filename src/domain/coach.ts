@@ -74,7 +74,10 @@ export function targetOf(
   return timed ? longestTime(last.sets) || null : targetFromHistory(logged)
 }
 
-/** Advice from the sessions of an exercise, oldest first. Null without any, or when the last is too long ago. */
+/**
+ * Advice from the sessions of an exercise, oldest first. Null without any, when the last is too long ago, or when the
+ * weight is too small to show in the unit.
+ */
 export function advise(
   history: DatedSets[],
   targetReps: number | undefined,
@@ -97,6 +100,8 @@ export function advise(
   const working = workingSets(sets)
   const heaviest = working[0]
   const weight = convert(heaviest.weight, heaviest.unit, unit)
+  // Such as half a pound in kg.
+  if (weight === 0 && heaviest.weight > 0) return null
   const allReach = (reps: number) => working.every((s) => s.reps >= reps)
 
   if (heaviest.weight === 0) {

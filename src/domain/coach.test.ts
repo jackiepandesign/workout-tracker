@@ -35,6 +35,12 @@ describe('advise', () => {
     expect(after([set(90, 5), ...at(270, [12, 12])], 12)).toMatchObject({ kind: 'heavier', weight: 275 })
   })
 
+  it('says nothing about a weight too small to show in the unit', () => {
+    expect(after(at(0.5, [12, 12]), 12, 'kg')).toBeNull()
+    expect(after(at(0.5, [8, 12]), 12, 'kg')).toBeNull()
+    expect(after(at(0.5, [12, 12]), 12)).toMatchObject({ kind: 'reps', weight: 0.5 })
+  })
+
   it('holds after one set at the working weight', () => {
     const sets = [set(100, 12), set(105, 12), set(100, 12), set(85, 12)]
     expect(after(sets, 12)).toEqual({ kind: 'hold', weight: 105, unit: 'lb', reps: 12 })

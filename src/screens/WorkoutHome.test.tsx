@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import { db } from '../data/db'
-import { ensureSeeded, startWorkout } from '../data/store'
+import { deleteRoutine, deleteWorkout, ensureSeeded, finish, startWorkout } from '../data/store'
 import type { Routine, SetEntry, Workout } from '../types'
 
 // A Wednesday.
@@ -162,6 +162,25 @@ describe('with a workout active', () => {
     expect(screen.queryByRole('button', { name: /start/i })).not.toBeInTheDocument()
   })
 
+  it('keeps the workout when its routine is deleted', async () => {
+    await putRoutines(day(1), day(2))
+    await startWorkout('day-1')
+    await open()
+    await screen.findByRole('link', { name: 'Resume Day 1' })
+    await act(() => deleteRoutine('day-1'))
+    await waitFor(() => expect(headings()).toEqual(['Workout', 'No workouts yet this week', 'Routines', 'Day 2']))
+    fireEvent.click(screen.getByRole('link', { name: 'Resume Day 1' }))
+    fireEvent.click(await button('Done · set 1, Squat'))
+    await button('Done · set 2, Squat')
+    await act(async () => void (window.location.hash = '/workout'))
+    expect(await screen.findByText('1 of 3 sets done')).toBeVisible()
+
+    // The rotation goes on after it once it is finished.
+    const [{ id }] = await db.workouts.toArray()
+    await act(async () => void (await finish(id)))
+    expect(await screen.findByRole('region', { name: 'Next up: Day 2' })).toBeVisible()
+  })
+
   it('says when it has no sets', async () => {
     await startWorkout()
     await open()
@@ -169,6 +188,22 @@ describe('with a workout active', () => {
     expect(screen.getByText('No sets yet')).toBeVisible()
     expect(screen.queryByRole('button', { name: /start/i })).not.toBeInTheDocument()
   })
+})
+
+it('follows when a workout is deleted', async () => {
+  await putRoutines(day(1), day(2), day(3))
+  await putWorkout('a', 'Day 1', daysAgo(5), { squat: [set(8), set(8)] })
+  await putWorkout('b', 'Day 2', daysAgo(0, 9), { squat: [set(12, { weight: 110 })] })
+  await open()
+  const card = await screen.findByRole('region', { name: 'Next up: Day 3' })
+  expect(exercisesIn(card)).toEqual(['Squat3 × 12'])
+  expect(screen.getByRole('heading', { name: '1 workout this week' })).toBeVisible()
+
+  await act(() => deleteWorkout('b'))
+  const next = await screen.findByRole('region', { name: 'Next up: Day 2' })
+  expect(exercisesIn(next)).toEqual(['Squat3 × 8'])
+  expect(within(next).queryByText(/Last done/)).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'No workouts yet this week' })).toBeVisible()
 })
 
 it('explains routines when there are none, and offers creating one or starting empty', async () => {

@@ -57,3 +57,27 @@ it('says when there are none', () => {
   show([workout('before', at(14))])
   expect(screen.getByRole('heading', { name: 'No workouts yet this week' })).toBeVisible()
 })
+
+it.each([
+  ['forward', 2, 8, ['Sunday, March 8', 'Monday, March 9', 'Saturday, March 14']],
+  ['back', 10, 1, ['Sunday, November 1', 'Monday, November 2', 'Saturday, November 7']],
+])('keeps each workout on its day in the week the clocks go %s', (_, month, sunday, [first, second, last]) => {
+  vi.stubEnv('TZ', 'America/New_York')
+  const on = (day: number, hour: number, minute = 0) => new Date(2026, month, sunday + day, hour, minute).getTime()
+  const workouts = [
+    workout('before', on(-1, 23, 59)),
+    workout('first', on(0, 0)),
+    workout('late', on(0, 23, 59)),
+    workout('second', on(1, 0)),
+    workout('last', on(6, 23, 59)),
+    workout('after', on(7, 0)),
+  ]
+  render(<WeekStrip workouts={workouts} today={on(6, 0)} firstDay={0} />)
+  expect(screen.getByRole('heading', { name: '4 workouts this week' })).toBeVisible()
+  expect(screen.getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual([
+    `${first}: 2 workouts, latest Workout late`,
+    `${second}: Workout second`,
+    `${last}, today: Workout last`,
+  ])
+  vi.unstubAllEnvs()
+})

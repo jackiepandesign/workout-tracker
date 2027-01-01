@@ -966,6 +966,22 @@ describe('finishing', () => {
     expect((await stored()).status).toBe('active')
   })
 
+  it('takes a double tap on Finish in the list as one, whatever comes under it', async () => {
+    await putActive([bench(set(135, 8, true), set(135, 8))])
+    await open()
+    const place = { clientX: 200, clientY: 500 }
+    fireEvent.click(await inList('Finish'), place)
+    // The question is taller than the buttons it replaces, and can move the others there.
+    await button('Finish workout')
+    fireEvent.click(await button('Add exercise'), place)
+    await settle()
+    expect(screen.queryByRole('dialog', { name: 'Add exercise' })).not.toBeInTheDocument()
+    expect((await stored()).status).toBe('active')
+
+    fireEvent.click(await button('Add exercise'), place)
+    expect(await screen.findByRole('dialog', { name: 'Add exercise' })).toBeVisible()
+  })
+
   it('finishes at once from the list right after the last Done', async () => {
     await putActive([bench(set(135, 8))])
     await open()
@@ -1204,6 +1220,64 @@ describe('the swap list', () => {
     const picker = within(await screen.findByRole('dialog', { name: 'Add exercise' }))
     expect(await picker.findByRole('button', { name: /^Squat\s*In this workout$/ })).toBeVisible()
     expect(picker.queryByRole('region', { name: "Legs you've done" })).not.toBeInTheDocument()
+  })
+
+  it('says so when the exercise searched for is the one being swapped, and does not offer to create it', async () => {
+    const { user, list } = await openSwap()
+    const search = list.getByRole('searchbox')
+    await user.type(search, 'leg pre')
+    expect(list.getByText('"Leg press" is the one you\'re swapping.')).toBeVisible()
+    expect(list.queryByText(/No exercises match/)).not.toBeInTheDocument()
+    // It may be the start of another name.
+    await user.click(list.getByRole('button', { name: 'New exercise' }))
+    await user.type(list.getByRole('textbox', { name: 'Exercise name' }), 'SS')
+    await user.click(list.getByRole('button', { name: 'Add exercise' }))
+    expect(list.getByRole('alert')).toHaveTextContent('"Leg press" is the one you\'re swapping.')
+    await user.click(list.getByRole('button', { name: 'Cancel' }))
+
+    await user.type(search, 'ss ')
+    expect(list.getByText('"Leg press" is the one you\'re swapping.')).toBeVisible()
+    expect(list.queryByRole('button', { name: 'New exercise' })).not.toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'press')
+    expect(list.queryByText(/you're swapping/)).not.toBeInTheDocument()
+    await user.type(search, 'x')
+    expect(list.getByText('No exercises match "pressx".')).toBeVisible()
+  })
+
+  it('still lists the exercises when the history could not be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await putFinished('a', NOW - 1000, [did('squat')])
+    await putActive([did('leg-press', false)])
+    const user = await open()
+    const swap = await button('Swap Leg press')
+    const where = db.workouts.where.bind(db.workouts)
+    vi.spyOn(db.workouts, 'where').mockImplementation(((index: string) => ({
+      equals: (status: string) =>
+        status === 'finished' ? { toArray: () => Promise.reject(new Error('gone')) } : where(index).equals(status),
+    })) as never)
+    await user.click(swap)
+    const list = await dialog()
+    expect(await list.findByText(/^Your past workouts could not be loaded/)).toBeVisible()
+    expect(groups(list)[0]).toMatchObject({ heading: 'Legs', names: expect.arrayContaining(['Squat', 'Lunge']) })
+    await user.click(list.getByRole('button', { name: 'Lunge' }))
+    await waitFor(async () => expect((await stored()).exercises[0].exerciseId).toBe('lunge'))
+  })
+
+  it('can be closed or tried again when the exercises could not be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await putActive([did('leg-press', false)])
+    const user = await open()
+    const swap = await button('Swap Leg press')
+    const read = vi.spyOn(db.exercises, 'toArray').mockRejectedValue(new Error('gone'))
+    await user.click(swap)
+    const list = await dialog()
+    expect(await list.findByRole('alert')).toHaveTextContent('This could not be loaded.')
+    expect(list.getByRole('button', { name: 'Close' })).toBeVisible()
+    read.mockRestore()
+    await user.click(list.getByRole('button', { name: 'Try again' }))
+    expect(await list.findByRole('button', { name: 'Lunge' })).toBeVisible()
   })
 
   it('gives the exercise swapped in no rep target', async () => {
@@ -1548,6 +1622,22 @@ describe('taps that come faster than the screen updates', () => {
     await settle()
     fireEvent.click(done)
     await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8, true)))
+  })
+
+  it('dims Done for as long as it ignores taps', async () => {
+    await putActive([bench(set(135, 8), set(135, 8), set(135, 8))])
+    await open()
+    expect(await doneButton()).not.toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(await doneButton())
+    const next = await doneButton(2)
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(next)
+    await settle()
+    expect((await storedSets())[0].map((s) => s.done)).toEqual([true, false, false])
+
+    expect(next).not.toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(next)
+    await waitFor(async () => expect((await storedSets())[0].map((s) => s.done)).toEqual([true, true, false]))
   })
 
   it('marks one set after another when Done is tapped steadily', async () => {

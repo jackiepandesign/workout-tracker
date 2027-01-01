@@ -87,9 +87,17 @@ export function onDay(time: number, day: string): number {
   return new Date(time).setFullYear(year, month - 1, date)
 }
 
-/** Moves the workout to another day. It keeps its time of day and how long it took, also over a clock change. */
-export function moveToDay<W extends Workout>(w: W, day: string): W {
-  const startedAt = onDay(w.startedAt, day)
+/**
+ * Moves the workout to another day. It keeps its time of day and how long it took, also over a clock change. Today,
+ * one from later in the day than now ends now instead, so that it does not start in the future.
+ */
+export function moveToDay<W extends Workout>(w: W, day: string, now: number): W {
+  let startedAt = onDay(w.startedAt, day)
+  if (startedAt > now) {
+    const duration = w.finishedAt === undefined ? 0 : w.finishedAt - w.startedAt
+    // Never on the day before.
+    startedAt = Math.max(new Date(now).setHours(0, 0, 0, 0), now - duration)
+  }
   return {
     ...w,
     startedAt,
