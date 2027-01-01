@@ -1,7 +1,7 @@
 import { STARTER_EXERCISES } from './starterExercises'
 import { backupFileName, exportBackup, importBackup } from './backup'
 import { db } from './db'
-import { addExercise, ensureSeeded, finish, saveRoutine, saveSettings, setNote, setRest, startWorkout, updateSet } from './store'
+import { addExercise, ensureSeeded, finish, saveRoutine, saveSettings, setCurrent, setNote, setRest, startWorkout, updateSet } from './store'
 
 beforeEach(async () => {
   await db.delete()
@@ -39,6 +39,14 @@ async function fillTimed(seconds = 47) {
   await addExercise(id, 'plank')
   const [set] = (await db.workouts.get(id))!.exercises[0].sets
   await updateSet(id, set.id, { seconds, done: true })
+}
+
+/** An active workout from a routine, with every field that version 2 added. */
+async function fillCoaching() {
+  await saveSettings({ keepAwake: false })
+  await saveRoutine({ id: 'push', name: 'Push day', items: [{ exerciseId: 'bench-press', targetSets: 3, targetReps: 12 }] })
+  const id = await startWorkout('push')
+  await setCurrent(id, (await db.workouts.get(id))!.exercises[0].id)
 }
 
 describe('export', () => {
@@ -81,6 +89,64 @@ describe('import', () => {
 
     expect((await db.routines.get('push'))!.items[0].note).toBe('x'.repeat(200))
     expect((await db.workouts.get(id))!.exercises[0].note).toBe('wide grip')
+  })
+
+  it('restores a version 1 file unchanged', async () => {
+    // As version 1 wrote it, with a workout in progress and none of the fields added later.
+    const set = { weight: 95, unit: 'lb', reps: 10 }
+    const file = {
+      app: 'workout-tracker',
+      version: 1,
+      exercises: STARTER_EXERCISES,
+      routines: [{ id: 'push', name: 'Push day', items: [{ exerciseId: 'bench-press', targetSets: 2, note: 'wide grip' }] }],
+      workouts: [
+        {
+          id: 'a',
+          name: 'Push day',
+          status: 'finished',
+          startedAt: 1000,
+          finishedAt: 2000,
+          exercises: [{ id: 'a1', exerciseId: 'bench-press', note: 'wide grip', sets: [{ ...set, done: true, id: 'a1s' }] }],
+        },
+        {
+          id: 'b',
+          name: 'Workout',
+          status: 'active',
+          startedAt: 3000,
+          exercises: [{ id: 'b1', exerciseId: 'bench-press', sets: [{ ...set, done: false, id: 'b1s' }] }],
+          restEndsAt: 4000,
+        },
+      ],
+      settings: { id: 'settings', unit: 'lb', restSeconds: 90 },
+    }
+    await importBackup(JSON.stringify(file))
+
+    const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1)
+    expect(JSON.parse(await exportBackup())).toEqual({ ...file, exercises: [...STARTER_EXERCISES].sort(byId) })
+  })
+
+  it('keeps rep targets, the routine and current exercise of a workout, and the screen setting', async () => {
+    await fillCoaching()
+    const before = await exportBackup()
+    await clear()
+    await importBackup(before)
+
+    expect(await exportBackup()).toBe(before)
+    const [workout] = await db.workouts.toArray()
+    expect(workout).toMatchObject({ routineId: 'push', currentId: workout.exercises[0].id })
+    expect(workout.exercises[0].targetReps).toBe(12)
+    expect((await db.routines.get('push'))!.items[0].targetReps).toBe(12)
+    expect((await db.settings.get('settings'))!.keepAwake).toBe(false)
+  })
+
+  it('accepts a workout whose routine was deleted, and targets of 1 and 100 reps', async () => {
+    await fillCoaching()
+    const file = JSON.parse(await exportBackup())
+    file.routines = []
+    file.workouts[0].exercises[0].targetReps = 1
+    await expect(importBackup(JSON.stringify(file))).resolves.toBeUndefined()
+    file.workouts[0].exercises[0].targetReps = 100
+    await expect(importBackup(JSON.stringify(file))).resolves.toBeUndefined()
   })
 
   it('restores a finished workout without a finish time', async () => {
@@ -246,6 +312,17 @@ describe('rejected files', () => {
     ['reps as text', (f) => (set(f).reps = '5')],
     ['done as a number', (f) => (set(f).done = 1)],
     ['timed as text', (f) => (f.exercises[0].timed = 'yes')],
+    ['zero target reps', (f) => (item(f).targetReps = 0)],
+    ['101 target reps', (f) => (item(f).targetReps = 101)],
+    ['half a target rep', (f) => (item(f).targetReps = 7.5)],
+    ['target reps as text', (f) => (item(f).targetReps = '12')],
+    ['zero target reps in a workout', (f) => (exercise(f).targetReps = 0)],
+    ['101 target reps in a workout', (f) => (exercise(f).targetReps = 101)],
+    ['target reps that are null in a workout', (f) => (exercise(f).targetReps = null)],
+    ['a routine id that is not text', (f) => (finished(f).routineId = 7)],
+    ['a current exercise that is not text', (f) => (active(f).currentId = null)],
+    ['a current exercise of another workout', (f) => (active(f).currentId = exercise(f).id)],
+    ['a screen setting as text', (f) => (f.settings.keepAwake = 'yes')],
     ['seconds on an untimed exercise', (f) => (set(f).seconds = 30)],
   ]
 

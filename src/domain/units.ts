@@ -1,6 +1,12 @@
 import type { Unit } from '../types'
 
 export const LB_PER_KG = 2.2046226218
+export const WEIGHT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 }
+export const SECONDS_STEP = 5
+
+/** In pounds and unrounded, so that weights in different units compare by what they really are. */
+export const realWeight = ({ weight, unit }: { weight: number; unit: Unit }) =>
+  unit === 'kg' ? weight * LB_PER_KG : weight
 
 export function convert(weight: number, from: Unit, to: Unit): number {
   if (from === to) return weight

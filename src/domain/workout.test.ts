@@ -54,8 +54,8 @@ describe('timed exercises', () => {
 })
 
 describe('finishWorkout', () => {
-  it('keeps done sets only, drops empty exercises and clears the rest timer', () => {
-    const w: Workout = { ...workout(1, 'bench', [set(135, 8), set(135, 8, false)]), restEndsAt: 5 }
+  it('keeps done sets only, drops empty exercises and clears the rest timer and current exercise', () => {
+    const w: Workout = { ...workout(1, 'bench', [set(135, 8), set(135, 8, false)]), restEndsAt: 5, currentId: 'e1' }
     w.exercises.push({ exerciseId: 'squat', sets: [set(225, 5, false)] })
     const before = structuredClone(w)
 

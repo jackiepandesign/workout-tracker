@@ -13,6 +13,8 @@ export interface WorkoutExercise {
   exerciseId: string
   /** Such as the grip or machine. Missing when blank, at most NOTE_MAX characters. */
   note?: string
+  /** Copied from the routine when the workout was started. */
+  targetReps?: number
   sets: SetEntry[]
 }
 
@@ -23,6 +25,10 @@ export interface Workout {
   startedAt: number
   finishedAt?: number
   restEndsAt?: number
+  /** The routine it was started from, which may be gone by now. Missing in workouts from version 1. */
+  routineId?: string
+  /** Only in the active workout: the id of the exercise being shown, always one of its exercises. */
+  currentId?: string
   exercises: WorkoutExercise[]
 }
 
@@ -57,11 +63,14 @@ export interface Exercise {
 export interface Routine {
   id: string
   name: string
-  items: { exerciseId: string; targetSets: number; note?: string }[]
+  /** The target reps are whole, from 1 to MAX_TARGET_REPS. */
+  items: { exerciseId: string; targetSets: number; targetReps?: number; note?: string }[]
 }
 
 export interface Settings {
   id: 'settings'
   unit: Unit
   restSeconds: number
+  /** Whether the screen stays on while logging. Missing means true. */
+  keepAwake?: boolean
 }

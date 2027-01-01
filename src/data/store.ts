@@ -1,5 +1,5 @@
 import type { Routine, SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout } from '../types'
-import { cleanNote, countSets, finishWorkout, isTimed, joinNotes, prefillSets } from '../domain/workout'
+import { cleanNote, countSets, finishWorkout, isTimed, joinNotes, nameKey, prefillSets } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
 
@@ -11,9 +11,6 @@ export function newId(): string {
   const random = crypto.getRandomValues(new Uint32Array(3))
   return Array.from(random, (n) => n.toString(36)).join('-')
 }
-
-/** Names that differ only in case or outer spaces count as the same. */
-const nameKey = (name: string) => name.trim().toLowerCase()
 
 export function ensureSeeded(): Promise<void> {
   return db.transaction('rw', db.exercises, db.settings, async () => {
@@ -71,7 +68,12 @@ async function prefilled(exerciseId: string, count: number, lastEntry?: number):
 }
 
 /** A new exercise for the workout. The ids are those of all its exercises, with the new one at index. */
-async function newExercise(exerciseIds: string[], index: number, count: number, note?: string): Promise<StoredExercise> {
+async function newExercise(
+  exerciseIds: string[],
+  index: number,
+  count: number,
+  { note, targetReps }: Pick<StoredExercise, 'note' | 'targetReps'> = {},
+): Promise<StoredExercise> {
   const exerciseId = exerciseIds[index]
   const isSame = (id: string) => id === exerciseId
   // An exercise that is there once takes all of last time's sets, however they were split up.
@@ -81,6 +83,7 @@ async function newExercise(exerciseIds: string[], index: number, count: number, 
     exerciseId,
     ...(lastEntry !== undefined && { lastEntry }),
     ...(note && { note }),
+    ...(targetReps !== undefined && { targetReps }),
     sets: await prefilled(exerciseId, count, lastEntry),
   }
 }
@@ -100,8 +103,8 @@ export function startWorkout(routineId?: string): Promise<string> {
     const items = routine?.items ?? []
     const ids = items.map((item) => item.exerciseId)
     const exercises: StoredExercise[] = []
-    for (const [i, { targetSets, note }] of items.entries()) {
-      exercises.push(await newExercise(ids, i, targetSets, note))
+    for (const [i, item] of items.entries()) {
+      exercises.push(await newExercise(ids, i, item.targetSets, item))
     }
 
     const workout: StoredWorkout = {
@@ -109,6 +112,7 @@ export function startWorkout(routineId?: string): Promise<string> {
       name: routine?.name ?? 'Workout',
       status: 'active',
       startedAt: Date.now(),
+      ...(routine && { routineId: routine.id }),
       exercises,
     }
     await db.workouts.add(workout)
@@ -147,6 +151,7 @@ export function swapExercise(workoutId: string, workoutExerciseId: string, exerc
     const next = await newExercise(ids, index, Math.max(notDone, 1))
     const kept = done > 0 ? [{ ...old, sets: old.sets.filter((s) => s.done) }] : []
     w.exercises.splice(index, 1, ...kept, next)
+    if (w.currentId === old.id) w.currentId = next.id
   })
 }
 
@@ -189,6 +194,14 @@ export function removeSet(workoutId: string, setId: string): Promise<void> {
 export function removeExercise(workoutId: string, id: string): Promise<void> {
   return editActive(workoutId, (w) => {
     w.exercises = w.exercises.filter((e) => e.id !== id)
+    if (w.currentId === id) delete w.currentId
+  })
+}
+
+/** Saves which exercise is being shown. An id that is not in the workout changes nothing. */
+export function setCurrent(workoutId: string, workoutExerciseId: string): Promise<void> {
+  return editActive(workoutId, (w) => {
+    if (w.exercises.some((e) => e.id === workoutExerciseId)) w.currentId = workoutExerciseId
   })
 }
 

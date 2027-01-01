@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { addSet, lastTime, removeExercise, removeSet } from '../data/store'
 import { plural } from '../domain/labels'
-import { convert } from '../domain/units'
+import { convert, SECONDS_STEP, WEIGHT_STEP } from '../domain/units'
 import { countSets, summarizeSets } from '../domain/workout'
 import type { SetEntry, Settings, StoredExercise, StoredSet, Unit } from '../types'
 import { DOUBLE_TAP_MS, ignoreDoubleTap } from './doubleTap'
@@ -11,9 +11,7 @@ import { saveTyping } from './saveTyping'
 import Stepper from './Stepper'
 import { useSaved } from './useSaved'
 
-const WEIGHT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 }
 const REPS_STEP = 1
-const SECONDS_STEP = 5
 
 /** What the rows need to change the workout. The functions return false when nothing was saved. */
 export interface Actions {

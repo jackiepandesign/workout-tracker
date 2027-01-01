@@ -1,5 +1,5 @@
 import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
-import { MAX_SECONDS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
+import { MAX_SECONDS, MAX_TARGET_REPS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
 import { db } from './db'
 import { ensureSeeded, readSettings } from './store'
 
@@ -84,6 +84,7 @@ export function parseBackup(json: string): Backup {
     for (const item of list(routine.items)) {
       check(knownExercise(item.exerciseId))
       check(isWhole(item.targetSets) && item.targetSets >= 1 && item.targetSets <= 10)
+      check(isTargetReps(item.targetReps))
       check(isNote(item.note))
     }
   }
@@ -100,9 +101,14 @@ export function parseBackup(json: string): Backup {
     check(isNumber(workout.startedAt))
     check(workout.finishedAt === undefined || isNumber(workout.finishedAt))
     check(workout.restEndsAt === undefined || isNumber(workout.restEndsAt))
-    for (const entry of list(workout.exercises)) {
+    // The routine may have been deleted since.
+    check(workout.routineId === undefined || isText(workout.routineId))
+    const entries = list(workout.exercises)
+    check(workout.currentId === undefined || entries.some((entry) => entry.id === workout.currentId))
+    for (const entry of entries) {
       addId(entryIds, entry.id)
       check(knownExercise(entry.exerciseId))
+      check(isTargetReps(entry.targetReps))
       check(isNote(entry.note))
       check(entry.lastEntry === undefined || (isWhole(entry.lastEntry) && entry.lastEntry >= 0))
       for (const set of list(entry.sets)) {
@@ -121,6 +127,7 @@ export function parseBackup(json: string): Backup {
   const { settings } = file
   check(isObject(settings) && settings.id === 'settings' && isUnit(settings.unit))
   check(isNumber(settings.restSeconds) && settings.restSeconds > 0)
+  check(settings.keepAwake === undefined || typeof settings.keepAwake === 'boolean')
 
   // Every field the app reads has been checked above.
   return file as unknown as Backup
@@ -139,6 +146,8 @@ const isText = (value: unknown): value is string => typeof value === 'string'
 const isNumber = (value: unknown): value is number => Number.isFinite(value)
 const isWhole = (value: unknown): value is number => Number.isInteger(value)
 const isDuration = (value: unknown) => isWhole(value) && value >= MIN_SECONDS && value <= MAX_SECONDS
+const isTargetReps = (value: unknown) =>
+  value === undefined || (isWhole(value) && value >= 1 && value <= MAX_TARGET_REPS)
 const isNote = (value: unknown) => value === undefined || (isText(value) && value.length <= NOTE_MAX)
 const isUnit = (value: unknown) => value === 'lb' || value === 'kg'
 

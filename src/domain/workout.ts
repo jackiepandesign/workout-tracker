@@ -7,6 +7,10 @@ const DEFAULT_SECONDS = 30
 export const MIN_SECONDS = 5
 export const MAX_SECONDS = 3600
 export const NOTE_MAX = 200
+export const MAX_TARGET_REPS = 100
+
+/** Names that differ only in case or outer spaces count as the same. */
+export const nameKey = (name: string) => name.trim().toLowerCase()
 
 /** The note as it is stored; '' when it is blank. */
 export const cleanNote = (note: string) => note.trim().slice(0, NOTE_MAX).trimEnd()
@@ -60,6 +64,6 @@ export function finishWorkout<W extends Workout>(w: W, now: number): W | null {
     .filter(e => e.sets.length > 0)
   if (exercises.length === 0) return null
 
-  const { restEndsAt: _, ...rest } = w
+  const { restEndsAt: _, currentId: __, ...rest } = w
   return { ...rest, status: 'finished', finishedAt: now, exercises } as W
 }

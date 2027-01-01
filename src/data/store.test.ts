@@ -15,6 +15,7 @@ import {
   removeSet,
   saveRoutine,
   saveSettings,
+  setCurrent,
   setNote,
   setRest,
   startWorkout,
@@ -496,6 +497,106 @@ describe('swapping an exercise', () => {
     await swapExercise(id, await exerciseId(id, 0), 'deadlift')
     await swapExercise(id, 'gone', 'bench-press')
     expect(await workout(id)).toEqual(before)
+  })
+})
+
+describe('rep targets and the routine', () => {
+  const pushDay = {
+    id: 'push',
+    name: 'Push day',
+    items: [
+      { exerciseId: 'bench-press', targetSets: 2, targetReps: 12 },
+      { exerciseId: 'dip', targetSets: 1 },
+    ],
+  }
+
+  it('are copied when a routine is started, and kept when it is finished', async () => {
+    await saveRoutine(pushDay)
+    const id = await startWorkout('push')
+    const started = await workout(id)
+    expect(started.routineId).toBe('push')
+    expect(started.exercises[0].targetReps).toBe(12)
+    expect(started.exercises[1]).not.toHaveProperty('targetReps')
+
+    await updateSet(id, await setId(id, 0, 0), { done: true })
+    await finish(id)
+    const finished = await workout(id)
+    expect(finished.routineId).toBe('push')
+    expect(finished.exercises[0].targetReps).toBe(12)
+  })
+
+  it('are missing in a workout without a routine', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'dip')
+    expect(await workout(id)).not.toHaveProperty('routineId')
+    expect((await workout(id)).exercises[0]).not.toHaveProperty('targetReps')
+  })
+
+  it('do not pass to the exercise swapped in', async () => {
+    await saveRoutine(pushDay)
+    const id = await startWorkout('push')
+    await updateSet(id, await setId(id, 0, 0), { done: true })
+    await swapExercise(id, await exerciseId(id, 0), 'pull-up')
+    expect((await workout(id)).exercises.map((e) => [e.exerciseId, e.targetReps])).toEqual([
+      ['bench-press', 12],
+      ['pull-up', undefined],
+      ['dip', undefined],
+    ])
+    expect((await workout(id)).exercises[1]).not.toHaveProperty('targetReps')
+  })
+})
+
+describe('the current exercise', () => {
+  /** A workout with bench press and dips, the first of them current. */
+  async function start() {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await addExercise(id, 'dip')
+    await setCurrent(id, await exerciseId(id, 0))
+    return id
+  }
+  const current = async (id: string) => (await workout(id)).currentId
+
+  it('is saved, and stays when the id given is not in the workout', async () => {
+    const id = await start()
+    const dip = await exerciseId(id, 1)
+    await setCurrent(id, dip)
+    expect(await current(id)).toBe(dip)
+    await setCurrent(id, 'gone')
+    await setCurrent('gone', dip)
+    expect(await current(id)).toBe(dip)
+  })
+
+  it('is unset when it is removed, and stays when another is', async () => {
+    const id = await start()
+    const bench = await exerciseId(id, 0)
+    await removeExercise(id, await exerciseId(id, 1))
+    expect(await current(id)).toBe(bench)
+    await removeExercise(id, bench)
+    expect(await workout(id)).not.toHaveProperty('currentId')
+  })
+
+  it.each([0, 1])('moves to the exercise swapped in for it, with %d sets done', async (done) => {
+    const id = await start()
+    if (done) await updateSet(id, await setId(id, 0, 0), { done: true })
+    await swapExercise(id, await exerciseId(id, 0), 'pull-up')
+    const added = (await workout(id)).exercises.find((e) => e.exerciseId === 'pull-up')!
+    expect(await current(id)).toBe(added.id)
+  })
+
+  it('stays when another exercise is swapped', async () => {
+    const id = await start()
+    await swapExercise(id, await exerciseId(id, 1), 'pull-up')
+    expect(await current(id)).toBe(await exerciseId(id, 0))
+  })
+
+  it('is dropped on finishing and cannot be set afterwards', async () => {
+    const id = await start()
+    const bench = await exerciseId(id, 0)
+    await updateSet(id, await setId(id, 0, 0), { done: true })
+    await finish(id)
+    await setCurrent(id, bench)
+    expect(await workout(id)).not.toHaveProperty('currentId')
   })
 })
 
