@@ -132,7 +132,7 @@ spreadsheets (`61ce2ba`).
 
 **The request.** "Redesign the icon", because the first one was still neon green.
 
-![The icons shown in each round, and the one kept](images/icon-rounds.webp)
+![The icons shown in each round](images/icon-rounds.webp)
 
 | Round | Idea | What the owner said |
 | --- | --- | --- |
@@ -141,14 +141,15 @@ spreadsheets (`61ce2ba`).
 | 3 | Things from the gym, with one heavy mark and few colors | "Refine the tally" |
 | 4 | The tally in four drawings and six colors | "still dont like these. just rework the og icon for now to match the new aesthetic." |
 
-- *Kept:* the barbell from the first icon, with slimmer, rounder shapes and gaps between them, in white on the app's green.
-- *Why green:* white disappeared in a browser tab and black faded on a dark wallpaper. Green held up on all of them.
+- *Round 5:* the barbell from the first icon, slimmer and rounder, in white on the app's green (`017f8cf`). "still not
+  good. skip for now. will revisit"
+- *Outcome:* paused. The first icon stays until there is a better one, and nothing from these rounds went live.
 - *Learned:* asking for icons the owner likes should have come before round 1, not after round 2.
 
 ## Next
 
 - Richer analytics, with the muscle colors for comparison.
-- A more distinctive app icon, if the owner wants to return to it.
+- The app icon, when the owner returns to it. Start from the icons they find strong, not from these rounds.
 
 ## Keeping this log
 
