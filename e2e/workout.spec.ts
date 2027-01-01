@@ -594,8 +594,10 @@ test('opens every screen with the network off', async ({ page, context }) => {
     ['settings', button(page, 'Export backup')],
   ] as const) {
     await page.goto(`./#/${path}`)
-    await page.reload()
+    // The editor of a workout takes a moment to let go, and a reload before that opens it again.
     await expect(shown, path).toBeVisible()
+    await page.reload()
+    await expect(shown, `${path} after a reload`).toBeVisible()
   }
   expect(errors).toEqual([])
 })
