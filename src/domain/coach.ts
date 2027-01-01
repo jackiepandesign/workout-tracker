@@ -15,11 +15,11 @@ const LONGEST_BREAK_MS = 28 * 24 * 60 * 60_000
 const REPS_BEFORE_STEP = 3
 const REPS_WITHOUT_WEIGHT = 2
 
-/** The reps done most often, the lower number on a tie. At least 1, so that there is something to aim for. */
+/** The reps done most often, the higher number on a tie. At least 1, so that there is something to aim for. */
 function usualReps(sets: SetEntry[]): number {
   const counts = new Map<number, number>()
   for (const { reps } of sets) counts.set(reps, (counts.get(reps) ?? 0) + 1)
-  const [[reps]] = [...counts].sort(([a, timesA], [b, timesB]) => timesB - timesA || a - b)
+  const [[reps]] = [...counts].sort(([a, timesA], [b, timesB]) => timesB - timesA || b - a)
   return Math.max(1, reps)
 }
 
@@ -31,15 +31,29 @@ function workingSets(sets: SetEntry[]): SetEntry[] {
   return sets.filter((s) => realWeight(s) === weight)
 }
 
+/** Whether the weight went up by no more than one step or 10% of the earlier one, whichever is larger. */
+function isSmallRise(from: SetEntry, to: SetEntry): boolean {
+  const rise = realWeight(to) - realWeight(from)
+  const oneStep = realWeight({ weight: WEIGHT_STEP[to.unit], unit: to.unit })
+  // The margin keeps rounding errors from tipping an exact step over.
+  return rise > 0 && rise <= Math.max(oneStep, realWeight(from) / 10) + 1e-6
+}
+
 /**
  * The target when the routine has none: the usual reps in the first of the latest sessions in a row at one working
- * weight. Not in the last session, where following the advice to do more reps would raise the target each time.
+ * weight. Not in the last session, where following the advice to do more reps would raise the target each time. After
+ * a small rise the target from before still holds if it is higher, so that falling reps never ask for more weight.
  */
 function targetFromHistory(history: { sets: SetEntry[] }[]): number {
-  const working = history.map(({ sets }) => workingSets(sets))
-  const weight = realWeight(working[working.length - 1][0])
-  const lastOther = working.findLastIndex(([set]) => realWeight(set) !== weight)
-  return usualReps(working[lastOther + 1])
+  let run: { top: SetEntry; target: number } | undefined
+  for (const { sets } of history) {
+    const working = workingSets(sets)
+    const top = working[0]
+    if (run && realWeight(top) === realWeight(run.top)) continue
+    const target = usualReps(working)
+    run = { top, target: run && isSmallRise(run.top, top) ? Math.max(target, run.target) : target }
+  }
+  return run?.target ?? 1
 }
 
 /** Whether one step is more than 10% of the weight. The margin keeps rounding errors from tipping exactly 10% over. */

@@ -51,9 +51,10 @@ describe('advise', () => {
     expect(after(at(15, [15, 18, 14]), 15)).toEqual({ kind: 'hold', weight: 15, unit: 'lb', reps: 15 })
   })
 
-  it('takes the most frequent reps as the target when there is none, the lower on a tie', () => {
+  it('takes the most frequent reps as the target when there is none, the higher on a tie', () => {
     expect(after(at(105, [12, 12, 15, 12]))).toEqual({ kind: 'heavier', weight: 110, unit: 'lb', reps: 12 })
-    expect(after(at(120, [10, 8]))).toEqual({ kind: 'heavier', weight: 125, unit: 'lb', reps: 8 })
+    expect(after(at(120, [10, 8]))).toEqual({ kind: 'hold', weight: 120, unit: 'lb', reps: 10 })
+    expect(after(at(135, [10, 8, 6]))).toEqual({ kind: 'hold', weight: 135, unit: 'lb', reps: 10 })
     // Warmups do not count.
     expect(after([set(45, 12), set(95, 12), set(135, 12), ...at(185, [5, 5])])).toEqual({
       kind: 'heavier',
@@ -63,16 +64,81 @@ describe('advise', () => {
     })
   })
 
-  it('keeps the target when its advice is followed, until the weight changes', () => {
+  it('keeps the target when its advice is followed, also at the next weight', () => {
     const done = [at(15, [15, 15, 15])]
     expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 15, unit: 'lb', reps: 18 })
     done.push(at(15, [18, 18, 18]))
     expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 20, unit: 'lb', reps: 15 })
-    // A new weight sets its own target, here 12.
     done.push(at(20, [12, 12, 12]))
-    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 20, unit: 'lb', reps: 15 })
+    expect(afterAll(...done)).toEqual({ kind: 'hold', weight: 20, unit: 'lb', reps: 15 })
     done.push(at(20, [15, 15, 15]))
-    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 25, unit: 'lb', reps: 12 })
+    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 20, unit: 'lb', reps: 18 })
+    done.push(at(20, [18, 18, 18]))
+    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 25, unit: 'lb', reps: 15 })
+  })
+
+  it('keeps a higher target after a small increase', () => {
+    const at120 = at(120, [12, 12, 12])
+    const stay = { kind: 'hold', weight: 125, reps: 12 }
+    expect(afterAll(at120, at(125, [8, 8, 8]))).toMatchObject(stay)
+    expect(afterAll(at120, at(125, [8, 8, 8]), at(125, [12, 12, 12]))).toMatchObject({ kind: 'heavier', weight: 130, reps: 12 })
+    // Also through several, when the advice to stay is ignored.
+    expect(afterAll(at120, at(125, [8, 8]), at(130, [6, 6]), at(135, [3, 3]))).toMatchObject({ ...stay, weight: 135 })
+    // Not a lower one.
+    expect(afterAll(at(120, [8, 8]), at(125, [12, 12]))).toMatchObject({ kind: 'heavier', weight: 130, reps: 12 })
+  })
+
+  it('sets a new target after a decrease, or an increase of more than one step and 10%', () => {
+    expect(afterAll(at(125, [12, 12, 12]), at(120, [8, 8, 8]))).toMatchObject({ kind: 'heavier', weight: 125, reps: 8 })
+    expect(afterAll(at(20, [20, 20, 20]), at(50, [12, 12, 12]))).toMatchObject({ kind: 'heavier', weight: 55, reps: 12 })
+    expect(afterAll(at(200, [12, 12]), at(220, [8, 8]))).toMatchObject({ kind: 'hold', reps: 12 })
+    expect(afterAll(at(200, [12, 12]), at(222.5, [8, 8]))).toMatchObject({ kind: 'heavier', reps: 8 })
+    expect(afterAll(at(20, [12, 12]), at(25, [8, 8]))).toMatchObject({ kind: 'hold', reps: 12 })
+    expect(afterAll(at(20, [12, 12]), at(27.5, [11, 11]))).toMatchObject({ kind: 'reps', reps: 14 })
+    expect(afterAll(at(10, [12, 12], 'kg'), at(12.5, [8, 8], 'kg'))).toMatchObject({ kind: 'hold', reps: 12 })
+  })
+
+  describe('followed for 30 sessions', () => {
+    /** Does three sets as advised, as far as the lifter can at that weight. The target is 12 from the start. */
+    function follow(canDo: (weight: number, session: number) => number) {
+      const all = [at(100, [12, 12, 12])]
+      const log: string[] = []
+      for (let session = 1; session <= 30; session++) {
+        const advice = afterAll(...all)
+        if (!advice || advice.kind === 'time') throw new Error('No advice')
+        const reps = Math.min(advice.reps, canDo(advice.weight, session))
+        const last = all.at(-1)!
+        // The rule that matters, without asking the code what the target is.
+        if (last.some((s) => s.reps < 12)) expect(advice.weight).toBe(last[0].weight)
+        all.push(at(advice.weight, [reps, reps, reps]))
+        log.push(`${last[0].weight} × ${last[0].reps}: ${advice.kind} ${advice.weight} × ${advice.reps}`)
+      }
+      return { log, weights: all.map(([s]) => s.weight) }
+    }
+
+    it('stays at a weight the lifter cannot do for the target', () => {
+      // 12 reps at 110, one less for each 2.5 lb more.
+      const { weights, log } = follow((weight) => Math.max(1, 12 - Math.ceil((weight - 110) / 2.5)))
+      expect(log[3]).toBe('115 × 10: hold 115 × 12')
+      expect(weights.slice(0, 4)).toEqual([100, 105, 110, 115])
+      expect(new Set(weights.slice(3))).toEqual(new Set([115]))
+    })
+
+    it('goes on once the lifter gets stronger', () => {
+      // One rep more every second session.
+      const { weights } = follow((weight, session) => 12 - Math.ceil((weight - 110 - session) / 2.5))
+      expect(weights.at(-1)).toBeGreaterThan(125)
+    })
+
+    it('keeps rising for a lifter who keeps up', () => {
+      const { weights } = follow(() => 100)
+      expect(weights).toEqual(weights.map((_, i) => 100 + 5 * i))
+    })
+  })
+
+  it('copes with a long history', () => {
+    const all = Array.from({ length: 20_000 }, (_, i) => at(100 + 5 * i, [i === 0 ? 12 : 8, 8]))
+    expect(afterAll(...all)).toMatchObject({ kind: 'hold', reps: 12 })
   })
 
   it('takes the target from the latest unbroken run at the working weight', () => {
