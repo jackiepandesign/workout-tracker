@@ -841,13 +841,21 @@ describe('new best', () => {
   it.each([
     ['an exercise never done before', []],
     ['a set as good as the best', [set(125, 12, true)]],
-  ])('is not claimed for %s', async (_, sets) => {
+    ['an exercise only done without reps', [set(200, 0, true)]],
+  ])('is not claimed for %s', async (name, sets) => {
     if (sets.length > 0) await putFinished('old', NOW - 1000, [bench(...sets)])
     await putActive([bench(set(125, 12), set(125, 12))])
     await open()
     fireEvent.click(await doneButton())
     await doneButton(2)
     expect(screen.queryByText(/New best/)).not.toBeInTheDocument()
+    await settle()
+    fireEvent.click((await benchRow(2)).moreReps)
+    fireEvent.click(await doneButton(2))
+    await waitFor(async () => expect(await storedSet(0, 1)).toEqual(set(125, 13, true)))
+    await settle()
+    // Better than the first set, but without an earlier workout there is no best to beat.
+    expect(screen.queryAllByText('New best: 125 lb × 13')).toHaveLength(name === 'a set as good as the best' ? 1 : 0)
   })
 })
 

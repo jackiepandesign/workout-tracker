@@ -146,8 +146,13 @@ describe('advise', () => {
     expect(afterAll(at(120, [6, 6]), at(125, [5, 5]), at(120, [8, 8]), last)).toMatchObject({ kind: 'heavier', reps: 8 })
     // The warmup at 120 does not make the session at 130 part of the run.
     expect(afterAll([set(120, 6), ...at(130, [6, 6])], last)).toMatchObject({ kind: 'heavier', reps: 10 })
-    // 54.5 kg shows as 120 lb but is 120.2 lb.
-    expect(afterAll(at(54.5, [6, 6], 'kg'), last)).toMatchObject({ kind: 'heavier', reps: 10 })
+  })
+
+  it('goes on after a change of unit, where the converted weight is rounded', () => {
+    // 54.5 kg is 120.2 lb.
+    expect(afterAll(at(120, [6, 6]), at(54.5, [10, 10], 'kg'))).toMatchObject({ kind: 'heavier', reps: 6 })
+    // One step up from there, which is a little more than 5 lb. Ten percent would be less.
+    expect(afterAll(at(25, [12, 12]), at(14, [8, 8], 'kg'))).toMatchObject({ kind: 'hold', reps: 12 })
   })
 
   it('never aims for zero reps', () => {
@@ -168,8 +173,9 @@ describe('advise', () => {
   })
 
   it('compares real weights and answers in the current unit', () => {
-    // 50 kg is 110.2 lb, so the two sets of 110 lb are not at the working weight.
-    expect(after([set(50, 12, 'kg'), ...at(110, [12, 12])], 12)).toEqual({ kind: 'hold', weight: 110, unit: 'lb', reps: 12 })
+    // 51 kg is 112.4 lb, so the two sets of 110 lb are not at the working weight.
+    expect(after([set(51, 12, 'kg'), ...at(110, [12, 12])], 12)).toEqual({ kind: 'hold', weight: 112.5, unit: 'lb', reps: 12 })
+    expect(after([set(50, 12, 'kg'), set(110, 12)], 12)).toEqual({ kind: 'heavier', weight: 115, unit: 'lb', reps: 12 })
     expect(after(at(100, [12, 12], 'kg'), 12)).toEqual({ kind: 'heavier', weight: 225.5, unit: 'lb', reps: 12 })
     // 22.6 kg shows as 50 lb but is 49.8 lb, so 5 lb is more than 10%.
     expect(after(at(22.6, [12, 12], 'kg'), 12)).toEqual({ kind: 'reps', weight: 50, unit: 'lb', reps: 15 })
@@ -353,9 +359,20 @@ describe('beatsBest', () => {
     expect(beats(set(95, 20), old)).toBe(false)
   })
 
-  it('compares mixed units by real weight', () => {
-    expect(beats(set(135, 1), earlier(set(61.2, 10, 'kg')))).toBe(true)
-    expect(beats(set(61.2, 10, 'kg'), earlier(set(135, 1)))).toBe(false)
+  it('compares mixed units by real weight, but for the rounding of a conversion', () => {
+    expect(beats(set(20.5, 10, 'kg'), earlier(set(45, 10)))).toBe(false)
+    expect(beats(set(20.5, 11, 'kg'), earlier(set(45, 10)))).toBe(true)
+    expect(beats(set(21.5, 1, 'kg'), earlier(set(45, 10)))).toBe(true)
+    expect(beats(set(47.5, 1), earlier(set(20.5, 10, 'kg')))).toBe(true)
+    // Each of the sets, not only the first of those that are as good as each other.
+    expect(beats(set(45.5, 10), earlier(set(20.5, 10, 'kg'), set(45, 10)))).toBe(false)
+  })
+
+  it('takes no account of sets without reps or time', () => {
+    expect(beats(set(200, 0), earlier(set(90, 10)))).toBe(false)
+    expect(beats(set(100, 5), earlier(set(90, 10), set(200, 0)))).toBe(true)
+    expect(beats(set(100, 5), earlier(set(200, 0)))).toBe(false)
+    expect(beats(hold(30), earlier(hold(0)), true)).toBe(false)
   })
 
   it('goes by reps at zero weight, until a set has weight', () => {
@@ -468,12 +485,18 @@ describe('newBests', () => {
   })
 
   it('compares weights across units, reps without weight, and the first weight as better', () => {
-    // 61.2 kg is a little less than 135 lb.
-    expect(bests(did(1, { row: [set(135, 5)] }), did(2, { row: [set(61.2, 5, 'kg')] }))).toEqual({})
+    expect(bests(did(1, { row: [set(45, 5)] }), did(2, { row: [set(20.5, 5, 'kg')] }))).toEqual({})
+    expect(bests(did(1, { row: [set(45, 5)] }), did(2, { row: [set(21.5, 5, 'kg')] }))).toEqual({ w2: 1 })
     expect(bests(did(1, { row: [set(0, 9)] }), did(2, { row: [set(0, 10)] }))).toEqual({ w2: 1 })
     expect(bests(did(1, { row: [set(0, 20)] }), did(2, { row: [set(10, 3)] }), did(3, { row: [set(0, 30)] }))).toEqual({
       w2: 1,
     })
+  })
+
+  it('leaves out sets without reps', () => {
+    const [failed, first, more] = [did(1, { row: [set(200, 0)] }), did(2, { row: [set(90, 5)] }), did(3, { row: [set(95, 5), set(200, 0)] })]
+    expect(bests(failed, first, more)).toEqual({ w3: 1 })
+    expect(bests(first, did(4, { row: [set(200, 0)] }))).toEqual({})
   })
 
   it('leaves out undone sets, unfinished workouts and unknown exercises', () => {

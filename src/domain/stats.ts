@@ -1,5 +1,5 @@
 import type { SetEntry, Unit, Workout } from '../types'
-import { convert, realWeight } from './units'
+import { compareWeights, convert } from './units'
 import { joinNotes } from './workout'
 
 export type Measure = 'weight' | 'reps' | 'time'
@@ -35,10 +35,13 @@ export function measureOf(sets: SetEntry[], timed: boolean): Measure {
   return sets.some(s => s.weight > 0) ? 'weight' : 'reps'
 }
 
+/** Whether the set can be a best. One without a rep or a second was tried, not done. */
+export const canBeBest = (s: SetEntry, timed: boolean): boolean => (timed ? (s.seconds ?? 0) : s.reps) > 0
+
 /** Positive when a beats b. */
 export function compareSets(measure: Measure, a: SetEntry, b: SetEntry): number {
   if (measure === 'time') return (a.seconds ?? 0) - (b.seconds ?? 0)
-  const byWeight = measure === 'weight' ? realWeight(a) - realWeight(b) : 0
+  const byWeight = measure === 'weight' ? compareWeights(a, b) : 0
   return byWeight || a.reps - b.reps
 }
 
@@ -54,6 +57,8 @@ export function personalBest(
   timed = false,
 ): { measure: Measure; weight: number; reps: number; seconds?: number; date: number } | null {
   const history = sessions(workouts, exerciseId)
+    .map(({ date, sets }) => ({ date, sets: sets.filter(s => canBeBest(s, timed)) }))
+    .filter(({ sets }) => sets.length > 0)
   if (history.length === 0) return null
 
   const measure = measureOf(history.flatMap(session => session.sets), timed)

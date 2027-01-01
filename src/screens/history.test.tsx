@@ -389,6 +389,14 @@ describe('exercise detail', () => {
     expect(within(await best()).getByText('66 kg × 6')).toBeVisible()
   })
 
+  it('lists a session without reps, which has no best', async () => {
+    await put('a', 0, [['bench-press', [set(135, 0)]]])
+    await open('/exercise/bench-press')
+    expect(await screen.findByRole('heading', { name: 'Recent sessions' })).toBeVisible()
+    expect(screen.queryByText('Personal best')).not.toBeInTheDocument()
+    expect(screen.queryByText('No workouts yet.')).not.toBeInTheDocument()
+  })
+
   it('says there are no workouts yet, without a chart', async () => {
     await open('/exercise/bench-press')
     expect(await screen.findByText('No workouts yet.')).toBeVisible()

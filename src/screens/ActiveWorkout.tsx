@@ -28,7 +28,7 @@ import {
 } from '../data/store'
 import { beatsBest } from '../domain/coach'
 import { exerciseLabels, plural, setLabel, timeOfSet } from '../domain/labels'
-import { sessions } from '../domain/stats'
+import { personalBest } from '../domain/stats'
 import { convert } from '../domain/units'
 import { countSets, isTimed, nextWithSetsLeft } from '../domain/workout'
 import { navigate } from '../router'
@@ -336,12 +336,12 @@ function Logger({
     const set = exercise?.sets.find((s) => s.id === latestId)
     if (!exercise || !set?.done) return ''
     const { exerciseId } = exercise
-    if (sessions(finished, exerciseId).length === 0) return ''
     const withoutSet = {
       ...workout,
       exercises: workout.exercises.map((e) => ({ ...e, sets: e.sets.filter((s) => s !== set) })),
     }
     const timed = isTimed(exercises.get(exerciseId), exercise.sets)
+    if (!personalBest(finished, exerciseId, unit, timed)) return ''
     if (!beatsBest(set, [...finished, withoutSet], exerciseId, timed)) return ''
     const what = timed ? timeOfSet(set) : setLabel(convert(set.weight, set.unit, unit), set.reps, unit)
     return `New best: ${what}${exercise === current ? '' : ` · ${labelOf(exercise.id)}`}`

@@ -1,6 +1,6 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
-import { compareSets, measureOf, topSet } from './stats'
-import { convert, realWeight, SECONDS_STEP, step, WEIGHT_STEP } from './units'
+import { canBeBest, compareSets, measureOf, topSet } from './stats'
+import { compareWeights, convert, realWeight, roundingBetween, SECONDS_STEP, step, WEIGHT_STEP } from './units'
 import { countSets, isTimed, MAX_SECONDS, nameKey } from './workout'
 
 /** What to aim for next, with the weight in the unit asked for. */
@@ -23,20 +23,21 @@ function usualReps(sets: SetEntry[]): number {
   return Math.max(1, reps)
 }
 
-const heaviestSet = (sets: SetEntry[]) => sets.reduce((a, b) => (realWeight(b) > realWeight(a) ? b : a))
+const heaviestSet = (sets: SetEntry[]) => sets.reduce((a, b) => (compareWeights(b, a) > 0 ? b : a))
 
 /** The sets at the working weight, which is the heaviest of the session. */
 function workingSets(sets: SetEntry[]): SetEntry[] {
-  const weight = realWeight(heaviestSet(sets))
-  return sets.filter((s) => realWeight(s) === weight)
+  const heaviest = heaviestSet(sets)
+  return sets.filter((s) => compareWeights(s, heaviest) === 0)
 }
 
 /** Whether the weight went up by no more than one step or 10% of the earlier one, whichever is larger. */
 function isSmallRise(from: SetEntry, to: SetEntry): boolean {
-  const rise = realWeight(to) - realWeight(from)
+  const rise = compareWeights(to, from)
   const oneStep = realWeight({ weight: WEIGHT_STEP[to.unit], unit: to.unit })
-  // The margin keeps rounding errors from tipping an exact step over.
-  return rise > 0 && rise <= Math.max(oneStep, realWeight(from) / 10) + 1e-6
+  // The small margin keeps rounding errors from tipping an exact step over.
+  const margin = roundingBetween(from, to) + 1e-6
+  return rise > 0 && rise <= Math.max(oneStep, realWeight(from) / 10) + margin
 }
 
 /**
@@ -49,7 +50,7 @@ function targetFromHistory(history: { sets: SetEntry[] }[]): number {
   for (const { sets } of history) {
     const working = workingSets(sets)
     const top = working[0]
-    if (run && realWeight(top) === realWeight(run.top)) continue
+    if (run && compareWeights(top, run.top) === 0) continue
     const target = usualReps(working)
     run = { top, target: run && isSmallRise(run.top, top) ? Math.max(target, run.target) : target }
   }
@@ -176,17 +177,19 @@ export function lastDone(routine: Routine, routines: Routine[], workouts: Workou
 /**
  * Whether the set is better than every done set of the exercise in the workouts given. False if there are none.
  * The caller passes the finished workouts and the one the set is in, whatever its status, with that set itself left
- * out. Otherwise an equal set later in the same workout would count as a new best again.
+ * out. Otherwise an equal set later in the same workout would count as a new best again. Sets without reps or time are
+ * never a best and never counted.
  */
 export function beatsBest(set: SetEntry, earlier: Workout[], exerciseId: string, timed: boolean): boolean {
   const sets = earlier
     .flatMap((w) => w.exercises)
     .filter((e) => e.exerciseId === exerciseId)
-    .flatMap((e) => e.sets.filter((s) => s.done))
-  if (sets.length === 0) return false
+    .flatMap((e) => e.sets.filter((s) => s.done && canBeBest(s, timed)))
+  if (sets.length === 0 || !canBeBest(set, timed)) return false
   // The set counts too: the first one with weight beats any number of reps without.
   const measure = measureOf([...sets, set], timed)
-  return compareSets(measure, set, topSet(measure, sets)) > 0
+  // Each of them, because with rounded conversions two sets can equal a third without equalling each other.
+  return sets.every((s) => compareSets(measure, set, s) > 0)
 }
 
 /**
@@ -210,9 +213,10 @@ export function newBests(workouts: Workout[], exercises: Exercise[]): Map<string
       const beaten = new Set<string>()
       for (const { exerciseId, sets } of exercises) {
         const exercise = known.get(exerciseId)
-        const done = sets.filter((s) => s.done)
-        if (!exercise || done.length === 0) continue
-        const timed = isTimed(exercise, done)
+        if (!exercise) continue
+        const timed = isTimed(exercise, sets)
+        const done = sets.filter((s) => s.done && canBeBest(s, timed))
+        if (done.length === 0) continue
         const top = topSet(timed ? 'time' : 'weight', done)
         const before = best.get(exerciseId)
         if (before && beats(timed, top, before)) beaten.add(exerciseId)

@@ -44,21 +44,23 @@ export default function ExerciseDetail({ id }: { id: string }) {
       <h1 className="page-title">{exercise.name}</h1>
       <p className="muted">{exercise.muscle}</p>
 
-      {!best ? (
+      {recent.length === 0 ? (
         <p className="muted">No workouts yet.</p>
       ) : (
         <>
-          <section className="card" aria-labelledby="best-title">
-            <h2 id="best-title" className="section-title">
-              Personal best
-            </h2>
-            <p className="num">
-              {best.measure === 'weight'
-                ? setLabel(best.weight, best.reps, unit)
-                : measureLabel(best.seconds ?? best.reps, best.measure, unit)}
-            </p>
-            <p className="muted">{dateLabel(best.date)}</p>
-          </section>
+          {best && (
+            <section className="card" aria-labelledby="best-title">
+              <h2 id="best-title" className="section-title">
+                Personal best
+              </h2>
+              <p className="num">
+                {best.measure === 'weight'
+                  ? setLabel(best.weight, best.reps, unit)
+                  : measureLabel(best.seconds ?? best.reps, best.measure, unit)}
+              </p>
+              <p className="muted">{dateLabel(best.date)}</p>
+            </section>
+          )}
 
           <section className="card" aria-labelledby="chart-title">
             <h2 id="chart-title" className="section-title">
