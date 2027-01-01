@@ -56,6 +56,13 @@ export const shortDateLabel = (time: number) =>
 export const dayLabel = (time: number) =>
   new Date(time).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 
+/** "December 2026". */
+export const monthLabel = (time: number) =>
+  new Date(time).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+
+/** "Thu". */
+export const weekdayLabel = (time: number) => new Date(time).toLocaleDateString(undefined, { weekday: 'short' })
+
 export const timeLabel = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 

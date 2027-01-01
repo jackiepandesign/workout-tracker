@@ -1,7 +1,7 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
 import { compareSets, measureOf, topSet } from './stats'
 import { convert, realWeight, SECONDS_STEP, step, WEIGHT_STEP } from './units'
-import { countSets, MAX_SECONDS, nameKey } from './workout'
+import { countSets, isTimed, MAX_SECONDS, nameKey } from './workout'
 
 /** What to aim for next, with the weight in the unit asked for. */
 export type Advice =
@@ -170,6 +170,45 @@ export function beatsBest(set: SetEntry, earlier: Workout[], exerciseId: string,
   return compareSets(measure, set, topSet(measure, sets)) > 0
 }
 
+/**
+ * In how many exercises each finished workout beat everything done in the ones before it, by workout id. Workouts
+ * without any are left out. In one pass over the history, where asking beatsBest for each set would take many.
+ */
+export function newBests(workouts: Workout[], exercises: Exercise[]): Map<string, number> {
+  const known = new Map(exercises.map((e) => [e.id, e]))
+  const counts = new Map<string, number>()
+  const best = new Map<string, SetEntry>()
+  // By weight also where there is none yet: equal weights, such as 0, go by reps.
+  const beats = (timed: boolean, a: SetEntry, b: SetEntry) => compareSets(timed ? 'time' : 'weight', a, b) > 0
+
+  const oldestFirst = workouts.filter((w) => w.status === 'finished').sort((a, b) => a.startedAt - b.startedAt)
+  for (let i = 0; i < oldestFirst.length; ) {
+    // Neither of two workouts at the same time is the earlier one.
+    const { startedAt } = oldestFirst[i]
+    const tops: [exerciseId: string, timed: boolean, top: SetEntry][] = []
+    for (; oldestFirst[i]?.startedAt === startedAt; i++) {
+      const { id, exercises } = oldestFirst[i]
+      const beaten = new Set<string>()
+      for (const { exerciseId, sets } of exercises) {
+        const exercise = known.get(exerciseId)
+        const done = sets.filter((s) => s.done)
+        if (!exercise || done.length === 0) continue
+        const timed = isTimed(exercise, done)
+        const top = topSet(timed ? 'time' : 'weight', done)
+        const before = best.get(exerciseId)
+        if (before && beats(timed, top, before)) beaten.add(exerciseId)
+        tops.push([exerciseId, timed, top])
+      }
+      if (beaten.size > 0) counts.set(id, beaten.size)
+    }
+    for (const [exerciseId, timed, top] of tops) {
+      const before = best.get(exerciseId)
+      if (!before || beats(timed, top, before)) best.set(exerciseId, top)
+    }
+  }
+  return counts
+}
+
 /** The first day of the week where the user lives, 0 for Sunday to 6 for Saturday. Follows the locale of the dates. */
 export function firstWeekday(tag = Intl.DateTimeFormat().resolvedOptions().locale): number {
   // Browsers have the one or the other, or neither.
@@ -186,6 +225,12 @@ export function firstWeekday(tag = Intl.DateTimeFormat().resolvedOptions().local
 export function midnight(time: number, daysLater = 0): number {
   const date = new Date(time)
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + daysLater).getTime()
+}
+
+/** Local midnight of the first day of the month, the given number of months later. */
+export function monthStart(time: number, monthsLater = 0): number {
+  const date = new Date(time)
+  return new Date(date.getFullYear(), date.getMonth() + monthsLater, 1).getTime()
 }
 
 /** Local midnight at the start of the week. The first day is 0 for Sunday to 6 for Saturday. */

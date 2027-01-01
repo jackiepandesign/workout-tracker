@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import ProgressChart from '../components/ProgressChart'
@@ -68,7 +68,7 @@ describe('history list', () => {
     await put('now', 9, [['squat', [set(100, 5)]]], 'active')
     await open('/history')
 
-    const rows = within(await screen.findByRole('list')).getAllByRole('link')
+    const rows = within(await screen.findByRole('list', { name: 'December 2026' })).getAllByRole('link')
     expect(rows.map((r) => r.getAttribute('href'))).toEqual(['#/history/b', '#/history/a'])
     expect(rows[0]).toHaveTextContent('Workout b')
     expect(rows[0]).toHaveTextContent(dateLabel(START + 7 * DAY))
@@ -106,9 +106,57 @@ describe('history list', () => {
     expect(when.textContent).toBe(`${dateLabel(START)}, ${timeLabel(START)}${shown ? ' · 6 h' : ''}`)
   })
 
-  it('says what will appear when there is nothing yet', async () => {
+  it('says what will appear when there is nothing yet, without an empty calendar or chart', async () => {
+    await put('now', 0, [['squat', [set(100, 5)]]], 'active')
     await open('/history')
     expect(await screen.findByText(/no finished workouts yet/i)).toBeVisible()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('heading')).toHaveLength(1)
+  })
+
+  it('groups the workouts by month, newest first', async () => {
+    await put('a', -40, [['squat', [set(100, 5)]]])
+    await put('b', -1, [['squat', [set(100, 5)]]])
+    await put('c', 0, [['squat', [set(100, 5)]]])
+    await put('d', 31, [['squat', [set(100, 5)]]])
+    await open('/history')
+    await screen.findByRole('link', { name: /^workout a/i })
+    const months = screen.getAllByRole('list').map((list) => [
+      list.getAttribute('aria-labelledby') && document.getElementById(list.getAttribute('aria-labelledby')!)!.textContent,
+      within(list).getAllByRole('link').map((r) => r.getAttribute('href')),
+    ])
+    expect(months).toEqual([
+      ['January 2027', ['#/history/d']],
+      ['December 2026', ['#/history/c']],
+      ['November 2026', ['#/history/b']],
+      ['October 2026', ['#/history/a']],
+    ])
+  })
+
+  it('shows new bests, which follow changes to earlier workouts', async () => {
+    // Saved in another order than done.
+    await put('c', 9, [['bench-press', [set(150, 5)]], ['squat', [set(205, 5)]]])
+    await put('b', 7, [['bench-press', [set(145, 5), set(145, 6)]], ['squat', [set(200, 5)]]])
+    await put('a', 0, [['bench-press', [set(135, 8)]]])
+    await open('/history')
+    const row = (id: string) => screen.findByRole('link', { name: new RegExp(`^workout ${id}`, 'i') })
+    expect(await row('c')).toHaveTextContent('2 sets · 2 new bests')
+    expect((await row('b')).textContent).toMatch(/ · 3 sets · 1 new best$/)
+    expect(await row('a')).not.toHaveTextContent('new best')
+
+    await act(() => db.workouts.update('a', { 'exercises.0.sets.0.weight': 148 } as never))
+    await waitFor(async () => expect(await row('b')).not.toHaveTextContent('new best'))
+    expect(await row('c')).toHaveTextContent('2 new bests')
+
+    await act(() => db.workouts.delete('b'))
+    await waitFor(async () => expect(await row('c')).toHaveTextContent('1 new best'))
+  })
+
+  it('keeps showing workouts whose exercises are missing', async () => {
+    await put('a', 0, [['gone', [set(100, 5)]]])
+    await put('b', 1, [['gone', [set(110, 5)]]])
+    await open('/history')
+    expect(await screen.findByRole('link', { name: /^workout b/i })).not.toHaveTextContent('new best')
   })
 
   it('shows a workout straight after it is finished', async () => {

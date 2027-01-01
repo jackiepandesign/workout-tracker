@@ -1,5 +1,5 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
-import { advise, beatsBest, firstWeekday, lastDone, nextRoutine, setsPerMuscle, targetOf, weekStart } from './coach'
+import { advise, beatsBest, firstWeekday, lastDone, newBests, nextRoutine, setsPerMuscle, targetOf, weekStart } from './coach'
 
 const DAY = 24 * 60 * 60_000
 const NOW = new Date(2026, 5, 15, 18).getTime()
@@ -343,5 +343,75 @@ describe('setsPerMuscle', () => {
   it('includes the start of the period but not its end', () => {
     const workouts = [99, 100, 199, 200].map((time) => workout(time, 'Day 1'))
     expect(setsPerMuscle(workouts, exercises, 100, 200)).toEqual({ Back: 2 })
+  })
+})
+
+describe('newBests', () => {
+  const exercises: Exercise[] = ['row', 'squat', 'plank'].map((id) => ({
+    id,
+    name: id,
+    muscle: 'Back',
+    custom: false,
+    ...(id === 'plank' && { timed: true }),
+  }))
+  const did = (startedAt: number, sets: Record<string, SetEntry[]>, more: Partial<Workout> = {}) =>
+    workout(startedAt, 'Day 1', {
+      exercises: Object.entries(sets).map(([exerciseId, sets]) => ({ exerciseId, sets })),
+      ...more,
+    })
+  const bests = (...workouts: Workout[]) => Object.fromEntries(newBests(workouts, exercises))
+
+  it('counts each exercise once, and none for its first session', () => {
+    expect(
+      bests(
+        did(1, { row: [set(90, 10)], squat: [set(100, 5)] }),
+        did(2, { row: [set(95, 10), set(100, 10)], squat: [set(100, 6)], plank: [hold(60)] }),
+        did(3, { row: [set(100, 10)], squat: [set(95, 12)], plank: [hold(61)] }),
+      ),
+    ).toEqual({ w2: 2, w3: 1 })
+  })
+
+  it('counts an exercise once that is in the workout twice', () => {
+    const twice = workout(2, 'Day 1', {
+      exercises: [
+        { exerciseId: 'row', sets: [set(95, 10)] },
+        { exerciseId: 'row', sets: [set(100, 10)] },
+      ],
+    })
+    expect(bests(did(1, { row: [set(90, 10)] }), twice, did(3, { row: [set(97, 10)] }))).toEqual({ w2: 1 })
+  })
+
+  it('goes by date, whatever the order saved, and leaves the list given as it is', () => {
+    const workouts = [did(3, { row: [set(95, 10)] }), did(1, { row: [set(90, 10)] }), did(2, { row: [set(100, 10)] })]
+    expect(bests(...workouts)).toEqual({ w2: 1 })
+    expect(workouts.map((w) => w.startedAt)).toEqual([3, 1, 2])
+  })
+
+  it('takes neither of two workouts at the same time as the earlier one', () => {
+    const [a, b] = [did(2, { row: [set(95, 10)] }, { id: 'a' }), did(2, { row: [set(100, 10)] }, { id: 'b' })]
+    const first = did(1, { row: [set(90, 10)] })
+    expect(bests(first, a, b)).toEqual({ a: 1, b: 1 })
+    expect(bests(b, a, first)).toEqual({ a: 1, b: 1 })
+    expect(bests(a, b)).toEqual({})
+  })
+
+  it('compares weights across units, reps without weight, and the first weight as better', () => {
+    // 61.2 kg is a little less than 135 lb.
+    expect(bests(did(1, { row: [set(135, 5)] }), did(2, { row: [set(61.2, 5, 'kg')] }))).toEqual({})
+    expect(bests(did(1, { row: [set(0, 9)] }), did(2, { row: [set(0, 10)] }))).toEqual({ w2: 1 })
+    expect(bests(did(1, { row: [set(0, 20)] }), did(2, { row: [set(10, 3)] }), did(3, { row: [set(0, 30)] }))).toEqual({
+      w2: 1,
+    })
+  })
+
+  it('leaves out undone sets, unfinished workouts and unknown exercises', () => {
+    expect(
+      bests(
+        did(1, { row: [set(90, 10)], gone: [set(10, 10)], squat: [{ ...set(50, 5), done: false }] }),
+        did(2, { row: [{ ...set(200, 10), done: false }], squat: [set(60, 5)] }),
+        did(3, { row: [set(150, 10)] }, { status: 'active' }),
+        did(4, { row: [set(95, 10)], gone: [set(20, 10)] }),
+      ),
+    ).toEqual({ w4: 1 })
   })
 })

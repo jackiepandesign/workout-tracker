@@ -1,9 +1,7 @@
 import { midnight, weekStart } from '../domain/coach'
-import { dayLabel, plural } from '../domain/labels'
+import { dayLabel, plural, weekdayLabel } from '../domain/labels'
 import type { Workout } from '../types'
 import { ignoreDoubleTap } from './doubleTap'
-
-const weekdayLabel = (time: number) => new Date(time).toLocaleDateString(undefined, { weekday: 'short' })
 
 /** The days of this week. Those with workouts open the latest one. */
 export default function WeekStrip({

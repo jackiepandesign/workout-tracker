@@ -164,7 +164,10 @@ async function restore(page: Page, json: string) {
   await settled(page)
 }
 
-/** No sideways scrolling, and every visible control at least 48 px high and wide. */
+/**
+ * No sideways scrolling, and every visible control at least 48 px high and wide. Seven days in a row may be as narrow
+ * as the page makes them, at 44 px or more.
+ */
 async function expectPhoneLayout(page: Page, name: string) {
   const problems = await page.evaluate(() => {
     const found: string[] = []
@@ -178,8 +181,9 @@ async function expectPhoneLayout(page: Page, name: string) {
     for (const control of document.querySelectorAll<HTMLElement>(controls)) {
       if (!control.checkVisibility()) continue
       const { width, height } = control.getBoundingClientRect()
-      // Rounding can leave a hair less than 48.
-      if (Math.min(width, height) < 47.9) {
+      const least = control.matches('.month .day') ? 44 : 48
+      // Rounding can leave a hair less.
+      if (Math.min(width, height) < least - 0.1) {
         const label = control.getAttribute('aria-label') ?? control.textContent
         found.push(`${control.tagName} "${label}" is ${width} × ${height}`)
       }
@@ -333,6 +337,81 @@ for (const [width, height] of [
     await expect(page).toHaveURL(/#\/history\/done-7$/)
   })
 }
+
+test('shows a logged workout in the calendar and the counts, and opens it from there', async ({ page }) => {
+  // A Wednesday; the week starts on Sunday the 14th.
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  const at = (day: number, hour: number, month = 5) => new Date(2026, month, day, hour).getTime()
+  await restore(page, plan(2, [[at(10, 18), 1], [at(16, 7), 2], [at(28, 18, 3), 1]]))
+  await tab(page, 'History').click()
+  const calendar = page.getByRole('region', { name: 'June 2026' })
+  const chest = page.getByRole('row', { name: /^Chest/ })
+  await expect(calendar).toContainText('2 workouts')
+  await expect(chest.getByRole('cell')).toHaveText(['1', '1'])
+  await expect(calendar.getByText('17', { exact: true })).toBeVisible()
+  await expect(calendar.getByRole('link', { name: /^Wednesday, June 17/ })).toHaveCount(0)
+
+  await tab(page, 'Workout').click()
+  await button(page, 'Start Day 1').click()
+  await type(page, 'Weight, Bench press set 1', '135')
+  await logSet(page, 1, 'Bench press')
+  await settled(page)
+  await button(page, 'Finish').click()
+
+  await expect(calendar).toContainText('3 workouts')
+  await expect(chest.getByRole('cell')).toHaveText(['2', '1'])
+  await expect(page.getByRole('link', { name: /^Day 1.*Jun 17.*1 new best$/ })).toBeVisible()
+
+  // Fast taps go back a month each, as far as the first with a workout.
+  for (let i = 0; i < 2; i++) await button(page, 'Previous month').tap()
+  await expect(page.getByRole('region', { name: 'April 2026' })).toContainText('1 workout')
+  for (let i = 0; i < 2; i++) await button(page, 'Next month').tap()
+
+  await calendar.getByRole('link', { name: 'Wednesday, June 17, today, 1 workout' }).click()
+  await expect(heading(page, 'Day 1')).toBeVisible()
+  await expect(page.getByText('135 lb × 12')).toBeVisible()
+})
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+]) {
+  test(`history fits full weeks, long names and hundreds of workouts at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.clock.setFixedTime(new Date(2026, 4, 31, 12))
+    const day = (back: number, hour: number) => new Date(2026, 4, 31 - back, hour).getTime()
+    const daily = Array.from({ length: 300 }, (_, i): [number, number] => [day(i, 7), 1])
+    const full = JSON.parse(plan(1, [...daily, [day(0, 9), 1]], 'long'))
+    full.workouts.at(-1).name = 'Chest'.repeat(12)
+    full.workouts.at(-1).finishedAt = day(0, 10)
+    await restore(page, JSON.stringify(full))
+    await tab(page, 'History').click()
+    // May 2026 takes 6 weeks.
+    await expect(page.getByRole('region', { name: 'May 2026' })).toContainText('32 workouts')
+    await expect(page.getByRole('link', { name: /^Day 1/ })).toHaveCount(300)
+    await expectPhoneLayout(page, 'history, full')
+    await button(page, 'Sunday, May 31, today, 2 workouts').tap()
+    const names = page.getByRole('list', { name: 'Sunday, May 31' }).getByRole('link')
+    await expect(names).toHaveText(['Day 1', /^(Chest){12}9:00\sAM$/])
+    await expectPhoneLayout(page, 'history, day open')
+    await names.first().click()
+    await expect(page).toHaveURL(/#\/history\/done-0$/)
+  })
+}
+
+test('marks worked days also in forced colors', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  await restore(page, plan(1, [[new Date(2026, 5, 16, 7).getTime(), 1]]))
+  for (const path of ['workout', 'history']) {
+    await page.goto(`./#/${path}`)
+    await expect(page.getByRole('link', { name: /^Tuesday, June 16/ })).toBeVisible()
+    const borders = await page
+      .locator('.day-number')
+      .evaluateAll((days) => days.filter((day) => getComputedStyle(day).borderTopWidth !== '0px').map((day) => day.textContent))
+    expect(borders, path).toEqual(['16'])
+  }
+})
 
 test('stores a number and a note being typed when the app is hidden, and typing can go on', async ({ page }) => {
   await page.goto('./')
