@@ -5,10 +5,10 @@ import SaveError from '../components/SaveError'
 import WeekStrip from '../components/WeekStrip'
 import { db } from '../data/db'
 import { startWorkout } from '../data/store'
-import { doneWorkouts, firstWeekday, lastDone, nextRoutine, sortRoutines, targetOf } from '../domain/coach'
+import { doneWorkouts, firstWeekday, isBehind, lastDone, nextRoutine, sortRoutines, targetOf } from '../domain/coach'
 import { clockLabel, exerciseLabels, plural, shortDateLabel } from '../domain/labels'
 import { sessions } from '../domain/stats'
-import { countSets, isTimed } from '../domain/workout'
+import { countSets, isTimed, setsOfEntry } from '../domain/workout'
 import { navigate } from '../router'
 import type { Exercise, Routine, Workout } from '../types'
 import { useToday } from '../useToday'
@@ -133,7 +133,17 @@ function itemLabels({ items }: Routine, exercises: Map<string, Exercise>, done: 
   return items.map(({ exerciseId, targetSets, targetReps }, i) => {
     const history = sessions(done, exerciseId)
     const timed = isTimed(exercises.get(exerciseId), history.flatMap((session) => session.sets))
-    const target = targetOf(history, targetReps, timed, Date.now())
+    const last = history.at(-1)
+    const lastWorkout = done.find((w) => w.id === last?.id)
+    const isSame = (item: Routine['items'][number]) => item.exerciseId === exerciseId
+    // Done twice in a workout, the target found in it can be that of the other entry.
+    const isOfOther =
+      (timed || targetReps === undefined) &&
+      last !== undefined &&
+      lastWorkout !== undefined &&
+      items.filter(isSame).length > 1 &&
+      isBehind(setsOfEntry(lastWorkout, exerciseId, items.slice(0, i).filter(isSame).length).sets, last.sets, timed)
+    const target = isOfOther ? null : targetOf(history, targetReps, timed, Date.now())
     return {
       name: names[i],
       amount:

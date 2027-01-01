@@ -114,6 +114,8 @@ export default function ExerciseCard({
   function adviceLine() {
     if (!advice || !previous) return null
     const { toChange, follows } = compareWithAdvice(advice, lastSets, previous.sets, sets, unit)
+    // With the exercise in the workout twice, the advice is about the heavier entry.
+    if (lastEntry !== undefined && toChange.length === 0 && !follows) return null
     return (
       <AdviceLine
         advice={advice}

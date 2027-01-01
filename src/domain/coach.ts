@@ -61,6 +61,17 @@ function targetFromHistory(history: { sets: SetEntry[] }[]): number {
 const isLargeStep = (unit: Unit, heaviest: SetEntry) =>
   realWeight({ weight: WEIGHT_STEP[unit], unit }) * 10 > realWeight(heaviest) * (1 + 1e-9)
 
+/**
+ * Whether the sets of one entry fall short of the best in its session, when a workout has an exercise more than once.
+ * The advice and target, which go by the best sets, are then about another entry. With weight, only that counts.
+ */
+export function isBehind(entry: SetEntry[], session: SetEntry[], timed: boolean): boolean {
+  if (entry.length === 0 || session.length === 0) return false
+  const measure = measureOf(session, timed)
+  const [own, best] = [topSet(measure, entry), topSet(measure, session)]
+  return (measure === 'weight' ? compareWeights(own, best) : compareSets(measure, own, best)) < 0
+}
+
 type DatedSets = { date: number; sets: SetEntry[] }
 
 /** The sessions with sets. None when the last is too long ago to go by. */

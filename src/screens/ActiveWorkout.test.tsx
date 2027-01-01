@@ -798,6 +798,24 @@ describe('advice', () => {
     expect(screen.queryByRole('button', { name: /^Use/ })).not.toBeInTheDocument()
   })
 
+  it('is left out for the lighter entry of an exercise done twice, which it is not about', async () => {
+    const entries = (done: boolean) => [
+      { ...bench(set(185, 5, done), set(185, 5, done)), lastEntry: 0 },
+      { ...bench(set(135, 12, done), set(135, 12, done)), lastEntry: 1 },
+    ]
+    await putFinished('old', NOW - 3 * DAY, entries(true))
+    await putActive(entries(false))
+    const user = await open()
+    expect(await screen.findByText('Try 190')).toBeVisible()
+    await user.click(await button('Next exercise: Bench press (2)'))
+    expect(await screen.findByText('Last time: 135 × 12, 12')).toBeVisible()
+    expect(screen.queryByText(/^(Try|Using|Aim for)/)).not.toBeInTheDocument()
+
+    await user.click(await button('Previous exercise: Bench press'))
+    await user.click(await button('Use 190'))
+    expect(await screen.findByText('Using 190')).toBeVisible()
+  })
+
   it('suggests reps without weight, and seconds for a timed exercise', async () => {
     const hold = (seconds: number, done = false): SetEntry => ({ ...set(0, 0, done), seconds })
     await putFinished('old', NOW - DAY, [

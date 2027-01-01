@@ -88,6 +88,38 @@ describe('the next routine', () => {
     expect(screen.queryByText('Other routines')).not.toBeInTheDocument()
   })
 
+  it('gives each entry of an exercise done twice only its own target', async () => {
+    const twice = (exerciseId: string) => [1, 2].map(() => ({ exerciseId, targetSets: 2 }))
+    await putRoutines(day(1, [...twice('squat'), ...twice('plank'), ...twice('dip')]))
+    const lift = (weight: number, reps: number) => [set(reps, { weight }), set(reps, { weight })]
+    const entries: [string, SetEntry[]][] = [
+      ['squat', lift(95, 15)],
+      ['squat', lift(185, 5)],
+      ['plank', [hold(60)]],
+      ['plank', [hold(30)]],
+      ['dip', lift(0, 12)],
+      ['dip', lift(0, 8)],
+    ]
+    await putWorkout('a', 'Day 1', daysAgo(3), {}, {})
+    await db.workouts.update('a', {
+      exercises: entries.map(([exerciseId, sets], i) => ({
+        id: `e${i}`,
+        exerciseId,
+        sets: sets.map((s, j) => ({ ...s, id: `e${i}s${j}` })),
+      })),
+    })
+    await open()
+    const card = await screen.findByRole('region', { name: 'Next up: Day 1' })
+    expect(exercisesIn(card)).toEqual([
+      'Squat2 sets',
+      'Squat (2)2 × 5',
+      'Plank2 × 1:00',
+      'Plank (2)2 sets',
+      'Dip2 × 12',
+      'Dip (2)2 sets',
+    ])
+  })
+
   it('is not moved by a workout without done sets', async () => {
     await putRoutines(day(1), day(2), day(3))
     await putWorkout('a', 'Day 1', daysAgo(4), { squat: [set(8)] })
