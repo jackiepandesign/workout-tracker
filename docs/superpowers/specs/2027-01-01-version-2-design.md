@@ -16,12 +16,12 @@
 
 ## Suggestion rules *(call)*
 
-Based on the last session of that exercise. The working weight is its heaviest weight.
+Based on recent sessions of that exercise. The working weight is the heaviest weight of the last session; only sets at that weight count.
 
-- **Target:** the routine's rep target, or if it has none, the reps done most often in the last session (the lower number on a tie).
+- **Target:** the routine's rep target. If it has none, the reps done most often (the lower number on a tie) in the first of the latest unbroken run of sessions at this working weight, so that following the advice does not raise the target.
 - **Heavier:** at least two sets at the working weight, all at or above target: suggest one step more (5 lb or 2.5 kg).
 - **Reps first:** if that step is more than 10% of the working weight, suggest 3 more reps than the target instead, until every working set reaches that; then the step.
-- **No weight:** once every set reaches the target, suggest 2 more reps. Timed: once every set matches the longest, suggest 5 more seconds.
+- **No weight:** once every set reaches the target, suggest 2 more than the lowest set of the last session. Timed: once every set matches the longest, suggest 5 more seconds.
 - **Otherwise:** keep the weight and aim for the target on every set.
 - **None:** no history, or the last session is more than 28 days old.
 
