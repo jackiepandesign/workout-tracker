@@ -453,12 +453,115 @@
   }
 }
 
-.step {
+/* Where you are in the workout and the way to any exercise, under the thumb and above Done. */
+.workout-steps {
+  display: flex;
+  gap: 4px;
+  max-width: 528px;
+  height: 4px;
+  margin: 0 auto;
+}
+
+.workout-step {
+  flex: 1;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #cfd2cb;
+}
+
+.workout-step-current {
+  background: #8d938d;
+}
+
+.workout-step > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 0.4s var(--ease);
+}
+
+.log-nav {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 528px;
+  margin: 4px auto 6px;
+}
+
+.log-list {
+  margin-left: auto;
+  padding-inline: var(--space-3);
+  font-size: 0.9375rem;
+}
+
+.exercise-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: 12px;
+  scrollbar-width: none;
+}
+
+.exercise-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.exercise-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-width: var(--tap);
+  max-width: 150px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.exercise-tab[aria-current] {
+  background: var(--surface);
   color: var(--text);
 }
 
-.step-way {
-  font-weight: 450;
+.exercise-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exercise-tab svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (forced-colors: active) {
+  .workout-step {
+    border: 1px solid CanvasText;
+  }
+
+  .workout-step > span {
+    background: CanvasText;
+  }
+
+  .exercise-tab[aria-current] {
+    border: 2px solid CanvasText;
+  }
 }
 
 .log-bar {
@@ -471,7 +574,16 @@
 }
 
 :root:has(.log-bar) {
+  --bar-height: 138px;
+}
+
+/* While typing, the room goes to the set. */
+:root.keyboard-open:has(.log-bar) {
   --bar-height: 78px;
+}
+
+.keyboard-open :is(.workout-steps, .log-nav) {
+  display: none;
 }
 
 .new-best {
@@ -749,6 +861,47 @@ section.group,
   .month {
     width: calc(100% + 2 * var(--space-4));
     margin-inline: calc(-1 * var(--space-4));
+  }
+}
+
+/* A short phone: every control a little lower, for the name and the open set together. */
+@media (max-height: 700px) {
+  :root {
+    --rest-height: 62px;
+  }
+
+  :root:has(.log-bar) {
+    --bar-height: 126px;
+  }
+
+  :root.keyboard-open:has(.log-bar) {
+    --bar-height: 68px;
+  }
+
+  .log-bar {
+    padding-top: 5px;
+  }
+
+  .log-nav {
+    margin-block: 3px 4px;
+  }
+
+  .log-main {
+    height: 54px;
+    min-height: 54px;
+  }
+
+  .rest-timer .btn {
+    min-height: 48px;
+  }
+
+  .set-open .stepper .input {
+    height: 56px;
+    padding-bottom: 16px;
+  }
+
+  .set-open {
+    margin-block: var(--space-1);
   }
 }
 

@@ -5,6 +5,7 @@ import { DOUBLE_TAP_MS, ignoreDoubleTap, ignoreTaps } from '../components/double
 import Elapsed from '../components/Elapsed'
 import ExerciseCard, { type Actions } from '../components/ExerciseCard'
 import ExerciseList from '../components/ExerciseList'
+import ExerciseTabs, { WorkoutSteps } from '../components/ExerciseTabs'
 import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
@@ -349,25 +350,6 @@ function Logger({
 
   const error = hasFailed && <SaveError onDismiss={dismissFailures} />
 
-  const neighbourButton = (way: 'Previous' | 'Next', to: number) => {
-    const exercise = workout.exercises[to]
-    if (!exercise) return <span />
-    return (
-      <button
-        type="button"
-        className={`btn btn-ghost step step-${way.toLowerCase()}`}
-        aria-label={`${way} exercise: ${labels[to]}`}
-        onClick={(event) => {
-          ignoreDoubleTap(event)
-          moveTo(exercise.id)
-        }}
-      >
-        <span className="step-way">{way}</span>
-        <span className="step-name">{labels[to]}</span>
-      </button>
-    )
-  }
-
   return (
     <>
       <header className="log-header">
@@ -381,17 +363,6 @@ function Logger({
           <h1 className="log-title">{workout.name}</h1>
           <Elapsed workout={workout} />
         </div>
-        <button
-          type="button"
-          className="btn log-list"
-          aria-label={current ? `Exercise ${index + 1} of ${labels.length}, show all` : 'Show all exercises'}
-          onClick={(event) => {
-            ignoreDoubleTap(event)
-            openList()
-          }}
-        >
-          {current ? `${index + 1} of ${labels.length}` : 'List'}
-        </button>
       </header>
       {!listOpen && error}
       {/* Always present, so that screen readers announce the text when it appears. */}
@@ -418,14 +389,23 @@ function Logger({
       ) : (
         <p className="muted">Add your first exercise to start logging.</p>
       )}
-      {workout.exercises.length > 1 && (
-        <nav className="steps" aria-label="Exercises">
-          {neighbourButton('Previous', index - 1)}
-          {neighbourButton('Next', index + 1)}
-        </nav>
-      )}
 
       <div className={workout.restEndsAt === undefined ? 'log-bar' : 'log-bar log-bar-resting'}>
+        <WorkoutSteps exercises={workout.exercises} currentId={current?.id} />
+        <div className="log-nav">
+          <ExerciseTabs exercises={workout.exercises} labels={labels} currentId={current?.id} onGo={moveTo} />
+          <button
+            type="button"
+            className="btn log-list"
+            aria-label={current ? `Exercise ${index + 1} of ${labels.length}, show all` : 'Show all exercises'}
+            onClick={(event) => {
+              ignoreDoubleTap(event)
+              openList()
+            }}
+          >
+            {current ? `${index + 1} of ${labels.length}` : 'List'}
+          </button>
+        </div>
         <button
           type="button"
           className={main.plain ? 'btn log-main' : 'btn btn-primary log-main'}

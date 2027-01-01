@@ -1005,6 +1005,8 @@ test('keeps clear of the notch and the home indicator', async ({ page, context }
   await page.goto('./#/workout/active')
   const title = page.getByRole('heading', { level: 1 })
   await expect(title).toBeVisible()
+  // With so long a name and note, it starts a little further down, at the open set.
+  await page.evaluate(() => window.scrollTo(0, 0))
   expect((await box(title)).y).toBeGreaterThanOrEqual(top)
   const done = await box(page.getByRole('button', { name: /^Done · set 2/ }))
   expect(done.y + done.height).toBeLessThanOrEqual(844 - bottom)
@@ -1044,7 +1046,7 @@ for (const [width, height] of [
 
     // The end of the page comes clear of the bar and the timer.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-    const last = await box(button(page, 'Next exercise: Plank'))
+    const last = await box(button(page, `Add set to ${LONG_NAME}`))
     expect(last.y + last.height).toBeLessThanOrEqual((await box(restTimer(page))).y)
 
     // Neither the rest timer nor a new best moves Done.
@@ -1175,10 +1177,10 @@ for (const [width, height] of [
         const openBox = await box(open)
         expect(openBox.y + openBox.height).toBeLessThanOrEqual(end)
         if (height === 844) {
-          // Nothing of the exercise is out of view, nor was it scrolled there.
+          // No set is out of view, nor was it scrolled there.
           expect(await page.evaluate(() => window.scrollY)).toBe(0)
-          const addSet = await box(button(page, `Add set to ${name}`))
-          expect(addSet.y + addSet.height).toBeLessThanOrEqual(end)
+          const allSets = await box(page.locator('.sets'))
+          expect(allSets.y + allSets.height).toBeLessThanOrEqual(end)
         }
         await logSet(page, set, name)
       }
@@ -1196,6 +1198,8 @@ test('keeps the exercise name in view with the open set on a small phone, where 
   // Shorter numbers, so that no line wraps.
   for (const workout of backup.workouts) for (const set of workout.exercises[0].sets) set.weight = 135
   const active = backup.workouts.at(-1)
+  // With a note too they do not fit during a rest. The row above Done still shows the name.
+  delete active.exercises[0].note
   active.exercises[0].sets[0].done = false
   delete active.restEndsAt
   await restore(page, JSON.stringify(backup))

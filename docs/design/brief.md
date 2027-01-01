@@ -63,3 +63,5 @@ feel is right, and features were missing. So:
 - Color means something: green is done or suggested, the green field is the rest left, yellow is a new best.
 - Motion is short and never in the way: the rest field empties, a new best arrives. None with reduced motion.
 - Type: Instrument Sans (SIL Open Font License), bundled in `src/fonts` so that it works offline.
+- Moving between exercises: a row of all of them above Done, one tap to any, with a thin step for each exercise. In the gym,
+  Previous and Next meant a lot of back and forth in supersets and when skipping ahead.

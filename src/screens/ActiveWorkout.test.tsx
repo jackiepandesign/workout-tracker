@@ -317,7 +317,7 @@ describe('last time', () => {
     await startWorkout('push')
     const user = await open()
     expect(await screen.findByText('Last time (wide grip): 135 × 8')).toBeVisible()
-    await user.click(await button('Next exercise: Bench press (2)'))
+    await user.click(await button(/^Go to Bench press \(2\),/))
     expect(await screen.findByText('Last time (close grip): 95 × 12')).toBeVisible()
 
     await removeExercise('Bench press')
@@ -450,7 +450,7 @@ describe('one exercise at a time', () => {
   it('moves on after the last set to the next exercise with sets left, and wraps round to skipped ones', async () => {
     await putActive([bench(set(135, 8)), deadlift(set(225, 5)), dip(set(0, 10, true)), { exerciseId: 'squat', sets: [set(185, 5)] }])
     const user = await open()
-    await user.click(await button('Next exercise: Deadlift'))
+    await user.click(await button(/^Go to Deadlift,/))
     const done = await doneButton(1, 'Deadlift')
     await settle()
     fireEvent.click(done)
@@ -535,7 +535,7 @@ describe('one exercise at a time', () => {
     await putActive([bench(set(135, 8, true)), deadlift(set(225, 5))])
     const user = await open()
     expect(await shown('Deadlift')).toBeVisible()
-    await user.click(await button('Previous exercise: Bench press'))
+    await user.click(await button(/^Go to Bench press,/))
     await user.click(await line(1))
     await user.click(await button('Undo Bench press set 1'))
     await doneButton()
@@ -584,20 +584,36 @@ describe('one exercise at a time', () => {
   it('goes on to the next exercise when the one shown is removed', async () => {
     await putActive([bench(set(135, 8)), dip(set(0, 10)), deadlift(set(225, 5))])
     const user = await open()
-    await user.click(await button('Next exercise: Dip'))
+    await user.click(await button(/^Go to Dip,/))
     await shown('Dip')
     await removeExercise('Dip')
     expect(await shown('Deadlift')).toBeVisible()
   })
 
-  it('moves one exercise on a double tap on Next, and saves what was typed', async () => {
+  it('goes back and forth between two exercises, each at its next set', async () => {
+    await putActive([bench(set(135, 8), set(135, 8)), dip(set(0, 10)), deadlift(set(225, 5), set(225, 5))])
+    const user = await open()
+    await user.click(await button('Done · set 1, Bench press'))
+    await user.click(await button('Go to Deadlift, 0 of 2 sets done'))
+    await shown('Deadlift')
+    await settle()
+    await user.click(await button('Done · set 1, Deadlift'))
+    await user.click(await button('Go to Bench press, 1 of 2 sets done'))
+    await shown('Bench press')
+    expect(await button('Done · set 2, Bench press')).toBeVisible()
+    expect(await button('Go to Bench press, 1 of 2 sets done')).toHaveAttribute('aria-current', 'true')
+    expect(await button('Go to Deadlift, 1 of 2 sets done')).toBeVisible()
+  })
+
+  it('moves once on a double tap in the row of exercises, and saves what was typed', async () => {
     await putActive([bench(set(135, 8)), dip(set(0, 10)), deadlift(set(225, 5))])
     await open()
     typeWithoutLeaving((await benchRow()).weight, '150')
     const place = { clientX: 300, clientY: 500 }
-    fireEvent.click(await button(/^Next exercise/), place)
+    fireEvent.click(await button(/^Go to Dip,/), place)
     await shown('Dip')
-    fireEvent.click(await button(/^Next exercise/), place)
+    // What the second tap would land on, if the row had moved.
+    fireEvent.click(await button(/^Go to Deadlift,/), place)
     await settle()
     expect(await shown('Dip')).toBeVisible()
     expect((await storedSet()).weight).toBe(150)
@@ -606,8 +622,8 @@ describe('one exercise at a time', () => {
   it('shows the same exercise after a reload when the one shown was removed', async () => {
     await putActive([bench(set(135, 8)), dip(set(0, 10, true)), deadlift(set(225, 5)), { exerciseId: 'squat', sets: [set(185, 5)] }])
     const user = await open()
-    await user.click(await button('Next exercise: Dip'))
-    await user.click(await button('Next exercise: Deadlift'))
+    await user.click(await button(/^Go to Dip,/))
+    await user.click(await button(/^Go to Deadlift,/))
     await shown('Deadlift')
     await removeExercise('Deadlift')
     await shown('Squat')
@@ -668,7 +684,7 @@ describe('advice', () => {
 
   it.each([
     ['Done', () => doneButton()],
-    ['Next', () => button(/^Next exercise/)],
+    ['another exercise', () => button(/^Go to Dip,/)],
     ['the list', () => button(/show all$/)],
   ])('holds back %s once when the suggested numbers were not saved', async (name, find) => {
     await lastTime(set(120, 12, true), set(120, 12, true))
@@ -807,11 +823,11 @@ describe('advice', () => {
     await putActive(entries(false))
     const user = await open()
     expect(await screen.findByText('Try 190')).toBeVisible()
-    await user.click(await button('Next exercise: Bench press (2)'))
+    await user.click(await button(/^Go to Bench press \(2\),/))
     expect(await screen.findByText('Last time: 135 × 12, 12')).toBeVisible()
     expect(screen.queryByText(/^(Try|Using|Aim for)/)).not.toBeInTheDocument()
 
-    await user.click(await button('Previous exercise: Bench press'))
+    await user.click(await button(/^Go to Bench press,/))
     await user.click(await button('Use 190'))
     expect(await screen.findByText('Using 190')).toBeVisible()
   })
@@ -829,7 +845,7 @@ describe('advice', () => {
     const user = await open()
     await user.click(await button('Use 12 reps'))
     await waitFor(async () => expect(await storedSet()).toEqual(set(0, 12)))
-    await user.click(await button('Next exercise: Plank'))
+    await user.click(await button(/^Go to Plank,/))
     await user.click(await button('Use 1:05'))
     await waitFor(async () => expect((await stored()).exercises[1].sets.map((s) => s.seconds)).toEqual([65, 65]))
   })
@@ -1593,7 +1609,7 @@ describe('taps that come faster than the screen updates', () => {
       { exerciseId: 'dip', sets: [set(0, 10)] },
     ])
     const user = await open()
-    await user.click(await button('Next exercise: Deadlift'))
+    await user.click(await button(/^Go to Deadlift,/))
     const done = await doneButton(1, 'Deadlift')
     await settle()
     await removeExercise('Bench press')
