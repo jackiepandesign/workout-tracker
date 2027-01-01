@@ -5,6 +5,8 @@ interface Props {
   header?: ReactNode
   /** Shown below it, such as a way back. */
   back?: ReactNode
+  /** Called on Try again, for what else failed to load with it. */
+  onRetry?: () => void
   children: ReactNode
 }
 
@@ -14,6 +16,11 @@ export default class LoadBoundary extends Component<Props, { failed: boolean }> 
 
   static getDerivedStateFromError = () => ({ failed: true })
 
+  retry = () => {
+    this.props.onRetry?.()
+    this.setState({ failed: false })
+  }
+
   render() {
     const { header, back, children } = this.props
     if (!this.state.failed) return children
@@ -21,7 +28,7 @@ export default class LoadBoundary extends Component<Props, { failed: boolean }> 
       <>
         {header}
         <p role="alert">This could not be loaded.</p>
-        <button type="button" className="btn btn-primary btn-block" onClick={() => this.setState({ failed: false })}>
+        <button type="button" className="btn btn-primary btn-block" onClick={this.retry}>
           Try again
         </button>
         {back}

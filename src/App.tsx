@@ -47,15 +47,16 @@ export default function App() {
   const current = TABS.find((t) => t.id === tab)!
 
   // Here and not in ActiveWorkout, so that a rest still counts down and beeps on the other tabs.
+  const [attempt, setAttempt] = useState(0)
   const stored = useLiveQuery(async () => {
     try {
       return { active: await activeWorkout() }
     } catch (e) {
-      // The screen below says what could not be loaded.
+      // The screen below says what could not be loaded. Its Try again reads this again too.
       console.error(e)
       return { active: undefined }
     }
-  })
+  }, [attempt])
   const active = stored?.active
   const restEndsAt = active?.restEndsAt
   const [restFailed, setRestFailed] = useState(false)
@@ -94,6 +95,7 @@ export default function App() {
         {section !== 'routine' && !editing && !logging && <UpdateMessage />}
         <LoadBoundary
           key={[section, id, action].join('/')}
+          onRetry={() => setAttempt((n) => n + 1)}
           header={<h1 className="page-title">{current.label}</h1>}
           back={
             (id ?? section === 'routine') && (

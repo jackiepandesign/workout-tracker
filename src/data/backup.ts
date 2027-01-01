@@ -103,7 +103,9 @@ export function parseBackup(json: string): Backup {
     // The routine may have been deleted since.
     check(workout.routineId === undefined || isText(workout.routineId))
     const entries = list(workout.exercises)
-    check(workout.currentId === undefined || entries.some((entry) => entry.id === workout.currentId))
+    check(workout.currentId === undefined || isText(workout.currentId))
+    // It only says what to show, so a wrong one is no reason to refuse the data.
+    if (!entries.some((entry) => entry.id === workout.currentId)) delete workout.currentId
     for (const entry of entries) {
       addId(entryIds, entry.id)
       check(knownExercise(entry.exerciseId))
