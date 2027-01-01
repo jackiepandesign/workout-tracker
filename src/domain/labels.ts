@@ -42,6 +42,20 @@ export function sessionLabel(sets: SetEntry[], unit: Unit, timed = false): strin
 export const dateLabel = (time: number) =>
   new Date(time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
+const LONG_AGO_MS = 300 * 24 * 60 * 60_000
+
+/** "Dec 24", with the year once it is long enough ago to be unclear. */
+export const shortDateLabel = (time: number) =>
+  new Date(time).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(Date.now() - time > LONG_AGO_MS && { year: 'numeric' }),
+  })
+
+/** "Thursday, December 24". */
+export const dayLabel = (time: number) =>
+  new Date(time).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+
 export const timeLabel = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 

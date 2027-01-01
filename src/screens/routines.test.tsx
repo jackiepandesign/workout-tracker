@@ -104,8 +104,8 @@ describe('routines', () => {
     await user.click(await button('More sets for Bench press'))
     await user.click(await button('Save routine'))
 
-    expect(await screen.findByRole('heading', { name: 'Push day' })).toBeVisible()
-    expect(await screen.findByText('Bench press · 4 sets')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Next up: Push day' })).toBeVisible()
+    expect(screen.getByText('Bench press').closest('li')).toHaveTextContent('4 sets')
 
     await user.click(await button('Start Push day'))
 
@@ -442,7 +442,7 @@ describe('leaving the routine editor', () => {
     const user = await edit()
     await user.type(await name(), ' 2')
     await user.click(await button('Save routine'))
-    expect(await screen.findByRole('heading', { name: 'Push day 2' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Next up: Push day 2' })).toBeVisible()
   })
 })
 

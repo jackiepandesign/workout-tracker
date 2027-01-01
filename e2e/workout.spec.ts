@@ -21,6 +21,8 @@ async function pickExercise(page: Page, opener: string, exercise: string) {
 /** Starts an empty workout with one exercise. */
 async function startWith(page: Page, exercise: string) {
   await button(page, 'Start empty workout').click()
+  // A second tap in the same place is ignored for a moment.
+  await settled(page)
   await pickExercise(page, 'Add exercise', exercise)
   await expect(heading(page, exercise)).toBeVisible()
 }
@@ -221,6 +223,116 @@ test('keeps a routine workout through a reload and shows it in History', async (
   await page.getByRole('link', { name: /Push day/ }).click()
   await expect(page.getByText('135 lb × 8')).toBeVisible()
 })
+
+/** Made-up routines "Day 1" and so on, and finished workouts as [started at, routine number]. */
+function plan(days: number, workouts: [number, number][] = [], exercise = 'bench-press') {
+  return JSON.stringify({
+    ...JSON.parse(madeUpBackup()),
+    exercises: [
+      { id: 'bench-press', name: 'Bench press', muscle: 'Chest', custom: false },
+      { id: 'long', name: LONG_NAME, muscle: 'Chest', custom: true },
+      { id: 'word', name: 'Supercalifragilisticexpialidocious-press', muscle: 'Chest', custom: true },
+    ],
+    routines: Array.from({ length: days }, (_, i) => ({
+      id: `day-${i + 1}`,
+      name: `Day ${i + 1}`,
+      items: [{ exerciseId: exercise, targetSets: 1, targetReps: 12 }],
+    })),
+    workouts: workouts.map(([startedAt, day], i) => ({
+      id: `done-${i}`,
+      name: `Day ${day}`,
+      status: 'finished',
+      startedAt,
+      exercises: [
+        { id: `e${i}`, exerciseId: exercise, sets: [{ id: `s${i}`, weight: 100, unit: 'lb', reps: 12, done: true }] },
+      ],
+    })),
+  })
+}
+
+test('guides from one routine to the next', async ({ page }) => {
+  await restore(page, plan(3, [[Date.now() - 8 * 86_400_000, 1]]))
+  await page.goto('./#/workout')
+  await expect(heading(page, 'Next up: Day 2')).toBeVisible()
+  await expect(heading(page, 'No workouts yet this week')).toBeVisible()
+  // The second tap must not land on the logging screen.
+  await doubleTap(page, button(page, 'Start Day 2'), 200)
+  await expect(doneButton(page, 1, 'Bench press')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Back' }).click()
+  await expect(page.getByText('0 of 1 set done')).toBeVisible()
+  await expect(button(page, /^Start/)).toHaveCount(0)
+  await settled(page)
+  await page.getByRole('link', { name: 'Resume Day 2' }).click()
+  await logSet(page, 1, 'Bench press')
+  await settled(page)
+  await button(page, 'Finish').click()
+  await expect(heading(page, 'History')).toBeVisible()
+
+  await tab(page, 'Workout').click()
+  await expect(heading(page, 'Next up: Day 3')).toBeVisible()
+  await expect(heading(page, '1 workout this week')).toBeVisible()
+  await page.getByRole('link', { name: /, today: Day 2$/ }).click()
+  await expect(heading(page, 'Day 2')).toBeVisible()
+})
+
+test.describe('the week', () => {
+  const firstDay = (page: Page) => page.getByRole('main').locator('ol > li').first()
+
+  for (const [locale, first] of [
+    ['en-US', 'Sunday, June 14'],
+    ['en-GB', 'Monday 15 June'],
+  ]) {
+    test(`starts on the first weekday of ${locale} and moves on at midnight`, async ({ browser }) => {
+      const context = await browser.newContext({ locale })
+      const page = await context.newPage()
+      // A Wednesday.
+      await page.clock.install({ time: new Date(2026, 5, 17, 23, 58) })
+      await page.goto('./')
+      await expect(firstDay(page)).toContainText(first)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('17')
+      await page.clock.runFor(3 * 60_000)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('18')
+
+      // Days in the background, where timers stand still.
+      await page.clock.setSystemTime(new Date(2026, 5, 23, 8))
+      await returnToApp(page)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('23')
+      await expect(firstDay(page)).not.toContainText(first)
+      await context.close()
+    })
+  }
+})
+
+for (const [width, height] of [
+  [320, 568],
+  [360, 640],
+  [390, 844],
+]) {
+  test(`home fits a full week, many routines and long names at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.clock.setFixedTime(new Date(2026, 5, 20, 12))
+    // One on each day of the week, and two on the last.
+    const workouts = [14, 15, 16, 17, 18, 19, 20, 20].map((day, i): [number, number] => [
+      new Date(2026, 5, day, 8 + i).getTime(),
+      8,
+    ])
+    const full = JSON.parse(plan(8, workouts, 'long'))
+    full.routines[0].name = `Day 1: ${LONG_NAME}`
+    full.routines[0].items.push({ exerciseId: 'word', targetSets: 10, targetReps: 100 })
+    full.routines[7].name = `Day 8: ${'Chest'.repeat(12)}`
+    await restore(page, JSON.stringify(full))
+    await page.goto('./#/workout')
+    await expect(heading(page, '8 workouts this week')).toBeVisible()
+    await expect(button(page, /^Start Day 1/)).toBeInViewport({ ratio: 1 })
+    await expectPhoneLayout(page, 'home')
+    await button(page, /^Day 8/).click()
+    await expect(page.getByRole('link', { name: /^Edit Day 8/ })).toBeVisible()
+    await expectPhoneLayout(page, 'home, routine open')
+    await page.getByRole('link', { name: 'Saturday, June 20, today: 2 workouts, latest Day 8' }).click()
+    await expect(page).toHaveURL(/#\/history\/done-7$/)
+  })
+}
 
 test('stores a number and a note being typed when the app is hidden, and typing can go on', async ({ page }) => {
   await page.goto('./')
@@ -625,9 +737,9 @@ for (const width of [320, 390]) {
       await expect(restTimer(page).getByRole('timer')).toBeVisible()
       await check('settings, resting')
       await tab(page, 'Workout').click()
-      await expect(page.getByRole('link', { name: 'Resume workout' })).toBeVisible()
+      await expect(page.getByRole('link', { name: /^Resume Upper/ })).toBeVisible()
       await check('workout, resume')
-      await page.getByRole('link', { name: 'Resume workout' }).click()
+      await page.getByRole('link', { name: /^Resume Upper/ }).click()
       await expect(page.getByText(/^Last time/)).toBeVisible()
       await check('logging, resting')
       await expect(button(page, 'Use 1122.5')).toBeVisible()

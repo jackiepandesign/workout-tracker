@@ -329,12 +329,6 @@ textarea {
   line-height: 1.25;
 }
 
-.summary {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* A line of equal-width buttons. */
 .actions {
   display: flex;
@@ -387,6 +381,197 @@ textarea {
 .error {
   color: var(--danger);
   font-weight: 600;
+}
+
+/* For screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Home */
+
+/* The one thing to do on a screen. */
+.btn-large {
+  min-height: 56px;
+  font-size: 1.1875rem;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.active-progress {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.active-progress + .muted {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.next-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.next-heading {
+  min-width: 0;
+}
+
+.next-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Its text lines up with the title and the edge of the card. */
+.next-edit {
+  flex: none;
+  margin: -10px calc(-1 * var(--space-3)) -10px 0;
+  padding-inline: var(--space-3);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-amount {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.routine-heading {
+  font-size: inherit;
+}
+
+.routine-heading .list-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.routine-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.chevron {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[aria-expanded='true'] > .chevron {
+  transform: rotate(180deg);
+}
+
+/* A little wider than the page's text, so that the days are 48px wide on a 360px phone. */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0;
+  list-style: none;
+}
+
+/* Too narrow for 7 days of 48px in a row. */
+@media (max-width: 359px) {
+  .week {
+    grid-template-columns: repeat(4, 1fr);
+    row-gap: var(--space-2);
+  }
+}
+
+.week-day {
+  position: relative;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+  min-height: 64px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.day-name {
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.week-today .day-name {
+  color: var(--text);
+  font-weight: 750;
+}
+
+.day-number {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.week-today .day-number {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.day-done .day-number {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.day-done:active .day-number {
+  background: var(--border);
+}
+
+.day-count {
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 /* Full-screen dialog */

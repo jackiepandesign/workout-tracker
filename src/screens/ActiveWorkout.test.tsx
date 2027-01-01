@@ -621,7 +621,7 @@ describe('one exercise at a time', () => {
     const user = await open()
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: 'Back' }))
-    expect(await screen.findByRole('link', { name: 'Resume workout' })).toBeVisible()
+    expect(await screen.findByRole('link', { name: 'Resume Push day' })).toBeVisible()
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(screen.getByRole('region', { name: 'Rest timer' })).toBeVisible()
   })
@@ -875,7 +875,7 @@ describe('keeping the screen on', () => {
     expect(request).toHaveBeenCalledTimes(2)
     await settle()
     await user.click(screen.getByRole('link', { name: 'Back' }))
-    await screen.findByRole('link', { name: 'Resume workout' })
+    await screen.findByRole('link', { name: 'Resume Push day' })
     expect(release).toHaveBeenCalledTimes(1)
     fireEvent(document, new Event('visibilitychange'))
     expect(request).toHaveBeenCalledTimes(2)
@@ -1381,7 +1381,7 @@ describe('notes', () => {
     await act(async () => {
       window.location.hash = '/workout'
     })
-    await screen.findByRole('link', { name: 'Resume workout' })
+    await screen.findByRole('link', { name: 'Resume Push day' })
     await waitFor(async () => expect(await storedNote()).toBe('wide grip'))
   })
 
@@ -1756,7 +1756,7 @@ describe('leaving while typing', () => {
     await act(async () => {
       window.location.hash = '/workout'
     })
-    await screen.findByRole('link', { name: 'Resume workout' })
+    await screen.findByRole('link', { name: 'Resume Push day' })
     await settle()
     expect(await storedSet()).toEqual(set(weight, 8))
   })

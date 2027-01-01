@@ -1,5 +1,5 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
-import { advise, beatsBest, nextRoutine, setsPerMuscle, weekStart } from './coach'
+import { advise, beatsBest, firstWeekday, lastDone, nextRoutine, setsPerMuscle, targetOf, weekStart } from './coach'
 
 const DAY = 24 * 60 * 60_000
 const NOW = new Date(2026, 5, 15, 18).getTime()
@@ -194,6 +194,64 @@ describe('nextRoutine', () => {
     const before = structuredClone(days)
     next(days, workout(1, 'Day 2'))
     expect(days).toEqual(before)
+  })
+})
+
+describe('lastDone', () => {
+  const routines = ['Push', 'Push - heavy'].map((name): Routine => ({ id: name, name, items: [] }))
+  const last = (...workouts: Workout[]) => routines.map((r) => lastDone(r, routines, workouts))
+
+  it('is the start of the latest workout that counts for the routine', () => {
+    expect(last(workout(5, 'Push'), workout(9, 'push: chest'), workout(7, 'Push'))).toEqual([9, undefined])
+    expect(last(workout(5, 'Push - heavy'), workout(4, 'Renamed', { routineId: 'Push' }))).toEqual([4, 5])
+  })
+
+  it('skips workouts without done sets', () => {
+    expect(last(workout(5, 'Push', { exercises: [] }), workout(6, 'Push', { status: 'active' }))).toEqual([undefined, undefined])
+  })
+})
+
+describe('targetOf', () => {
+  const target = (sets: SetEntry[], targetReps?: number, timed = false, days = 3) =>
+    targetOf([{ date: NOW - days * DAY, sets }], targetReps, timed, NOW)
+
+  it('is the one of the routine, or the one the advice goes by', () => {
+    expect(target(at(100, [8, 8, 6]), 12)).toBe(12)
+    expect(target(at(100, [8, 8, 6]))).toBe(8)
+    expect(target([hold(40), hold(45)], undefined, true)).toBe(45)
+  })
+
+  it('is unknown without recent history, unless the routine has one', () => {
+    expect(target([])).toBeNull()
+    expect(target(at(100, [8]), undefined, false, 29)).toBeNull()
+    expect(target(at(100, [8]), 12, false, 29)).toBe(12)
+    // The reps of a timed exercise mean nothing.
+    expect(target([], 12, true)).toBeNull()
+    expect(target([hold(0)], undefined, true)).toBeNull()
+  })
+})
+
+describe('firstWeekday', () => {
+  const withInfo = (info: object) =>
+    vi.stubGlobal('Intl', { ...Intl, Locale: class { maximize = () => ({ language: 'en', region: 'US', ...info }) } })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('comes from the locale, where 7 is Sunday', () => {
+    withInfo({ getWeekInfo: () => ({ firstDay: 7 }) })
+    expect(firstWeekday('x')).toBe(0)
+    withInfo({ weekInfo: { firstDay: 6 } })
+    expect(firstWeekday('x')).toBe(6)
+  })
+
+  it('is Sunday for American English and Monday otherwise when the browser cannot tell', () => {
+    for (const method of ['getWeekInfo', 'weekInfo'] as const) {
+      const had = Object.getOwnPropertyDescriptor(Intl.Locale.prototype, method)
+      if (had) Object.defineProperty(Intl.Locale.prototype, method, { value: undefined, configurable: true })
+      onTestFinished(() => void (had && Object.defineProperty(Intl.Locale.prototype, method, had)))
+    }
+    expect(firstWeekday('en-US')).toBe(0)
+    expect(firstWeekday('en-GB')).toBe(1)
+    expect(firstWeekday('es-US')).toBe(1)
   })
 })
 
