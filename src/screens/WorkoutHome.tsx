@@ -109,7 +109,7 @@ export default function WorkoutHome() {
 
   return (
     <>
-      <h1 className="page-title">Workout</h1>
+      <h1 className="page-title page-title-quiet">Workout</h1>
       {failed && (
         <SaveError text="The workout could not be started. Try again." onDismiss={() => setFailed(false)} />
       )}
@@ -181,11 +181,11 @@ function NextCard({
   onStart,
 }: Details & { routine: Routine; onStart: (event: MouseEvent) => void }) {
   return (
-    <section className="card" aria-labelledby="next-title">
+    <section className="next" aria-labelledby="next-title">
       <div className="next-head">
         <div className="next-heading">
           <h2 id="next-title" className="next-title">
-            Next up: {name}
+            <span className="next-kicker">Next up:</span> {name}
           </h2>
           <LastDone at={lastDoneAt} />
         </div>

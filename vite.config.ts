@@ -11,7 +11,7 @@ export default defineConfig({
       // A new version waits until the user reloads; src/updates.ts registers the service worker and asks.
       registerType: 'prompt',
       injectRegister: false,
-      workbox: { globPatterns: ['**/*.{html,js,css,svg,png,webmanifest}'] },
+      workbox: { globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'] },
       // All paths are relative, so that the app can be installed from any host or subfolder.
       manifest: {
         name: 'Workout Tracker',
@@ -20,8 +20,8 @@ export default defineConfig({
         start_url: './',
         scope: './',
         display: 'standalone',
-        background_color: '#0b0d10',
-        theme_color: '#0b0d10',
+        background_color: '#f8f8f6',
+        theme_color: '#f8f8f6',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

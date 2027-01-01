@@ -982,6 +982,8 @@ for (const width of [320, 390]) {
       await expect(button(page, 'Finish workout')).toBeVisible()
       await check('list, finish question')
       await button(page, 'Close').click()
+      // Swap comes up where Keep going was tapped a moment ago.
+      await settled(page)
       await button(page, 'Swap Plank').click()
       await expect(page.getByRole('dialog')).toBeVisible()
       await check('swap picker')

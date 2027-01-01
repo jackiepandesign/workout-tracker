@@ -4,6 +4,7 @@ import App from './App'
 import { ensureSeeded } from './data/store'
 import { saveCutOffEdits } from './data/unsavedEdits'
 import './styles.css'
+import './look.css'
 import { watchForUpdates } from './updates'
 
 const root = createRoot(document.getElementById('root')!)

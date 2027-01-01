@@ -1,0 +1,661 @@
+/* The light look. Comes after styles.css while it is being tried out. */
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('./fonts/instrument-sans.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+
+  --bg: #f8f8f6;
+  --surface: #ffffff;
+  --surface-2: #ecedea;
+  --border: #dddfda;
+  --border-strong: #868b84;
+  --text: #171a18;
+  --muted: #636963;
+  --accent: #2b6150;
+  --accent-pressed: #1f4a3d;
+  --on-accent: #ffffff;
+  --danger: #ab3527;
+  --ink-pressed: #343a36;
+  --tint: #dbe7df;
+  --best: #f6e7ae;
+  --on-best: #4b3a08;
+
+  --radius: 24px;
+  --radius-sm: 16px;
+  --rest-height: 84px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  font-family: 'Instrument Sans', system-ui, sans-serif;
+}
+
+/* Type: size and tone carry the order, not weight. */
+.page-title {
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.section-title {
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.card-title,
+.sheet-title {
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+
+.num {
+  font-size: 2.75rem;
+  font-weight: 450;
+  letter-spacing: -0.045em;
+}
+
+.list-title,
+.advice-aim,
+.active-progress,
+.set-value {
+  font-weight: 550;
+}
+
+.screen {
+  gap: var(--space-5);
+  padding-inline: calc(20px + env(safe-area-inset-left, 0px)) calc(20px + env(safe-area-inset-right, 0px));
+}
+
+.group {
+  gap: var(--space-3);
+}
+
+.screen > .page-title + .muted {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+/* Buttons are filled shapes without lines. One dark one on a screen. */
+.btn {
+  border-color: transparent;
+  font-weight: 550;
+  transition:
+    background 0.18s,
+    transform 0.18s var(--ease),
+    opacity 0.18s;
+}
+
+.btn:active {
+  transform: scale(0.975);
+}
+
+.btn-primary {
+  border-color: transparent;
+  background: var(--text);
+  color: #fff;
+}
+
+.btn-primary:active {
+  border-color: transparent;
+  background: var(--ink-pressed);
+}
+
+.btn-danger {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-ghost {
+  background: transparent;
+}
+
+.btn-large,
+.log-main {
+  min-height: 60px;
+  border-radius: 20px;
+  font-size: 1.125rem;
+  font-weight: 550;
+}
+
+/* Boxes only for what is asked or measured. */
+.card {
+  padding: 20px;
+  border: 0;
+}
+
+.list {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.list > li:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.list > li {
+  border-bottom: 1px solid var(--border);
+}
+
+.list > li + li {
+  border-top: 0;
+}
+
+.list-item {
+  min-height: 64px;
+  padding-inline: 0;
+}
+
+.list .card {
+  margin-inline: 0;
+}
+
+.input {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Home: the next workout is the page. */
+.page-title-quiet {
+  color: var(--muted);
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+}
+
+.next {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.next-title {
+  font-size: clamp(2.5rem, 13vw, 3.5rem);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+
+.next-kicker {
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--accent);
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.next-heading > .muted {
+  margin-top: var(--space-3);
+}
+
+.next-edit {
+  color: var(--muted);
+}
+
+.items {
+  gap: 0;
+}
+
+.items > li {
+  padding-block: 11px;
+  border-bottom: 1px solid var(--border);
+}
+
+.items > li:last-child {
+  border-bottom: 0;
+}
+
+.item-amount {
+  color: var(--text);
+}
+
+.routine-details {
+  padding-inline: 0;
+}
+
+.chevron {
+  stroke-width: 2;
+  transition: transform 0.25s var(--ease);
+}
+
+.day-number {
+  width: 40px;
+  height: 40px;
+}
+
+.day-name {
+  font-weight: 500;
+}
+
+.day-done .day-number {
+  border: 2px solid transparent;
+  background: var(--tint);
+  color: var(--accent-pressed);
+  font-weight: 600;
+}
+
+.week-today .day-number {
+  /* Not a border, which marks the worked days where colors are forced. */
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+/* Days of 48px on a 360px phone. */
+.week {
+  margin-inline: -8px;
+}
+
+.month {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+}
+
+@media (max-width: 359px) {
+  .month {
+    width: calc(100% + 40px);
+    margin-inline: -20px;
+  }
+}
+
+.edit-head {
+  margin-inline: -20px;
+  padding-inline: 20px;
+}
+
+.week-today .day-done .day-number {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.month .day-number {
+  width: 38px;
+  height: 38px;
+}
+
+.day[aria-expanded='true'] .day-number {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Logging */
+.screen:has(.log-bar) {
+  gap: var(--space-3);
+}
+
+.log-header {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.log-title {
+  font-size: 1rem;
+  font-weight: 550;
+}
+
+.log-back {
+  color: var(--text);
+}
+
+.exercise-title {
+  font-size: clamp(1.5rem, 7.2vw, 1.75rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+}
+
+.exercise-title + .muted {
+  margin-top: var(--space-1);
+}
+
+.advice-use {
+  border-color: transparent;
+  background: var(--tint);
+  color: var(--accent-pressed);
+}
+
+.sets > li + li > .set-line {
+  border-radius: 0;
+}
+
+.set-line {
+  padding-inline: var(--space-1);
+  font-size: 1.0625rem;
+}
+
+.set-number {
+  font-weight: 500;
+}
+
+.set-check {
+  width: 24px;
+  height: 24px;
+  padding: 5px;
+  border-radius: 50%;
+  background: var(--tint);
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+
+.set-open {
+  margin-block: var(--space-2);
+  padding: 2px 16px 16px;
+  border: 0;
+  border-radius: 28px;
+  box-shadow: 0 1px 2px rgb(23 26 24 / 5%), 0 12px 32px rgb(23 26 24 / 6%);
+}
+
+.set-title {
+  padding-left: 2px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.set-steppers {
+  gap: 20px;
+}
+
+/* The number on top, as large as it can be; its two buttons side by side under it. */
+.set-open .stepper {
+  display: grid;
+  grid-template: 'field field' auto 'less more' 52px / 1fr 1fr;
+  gap: 6px;
+}
+
+.set-open .stepper > .btn {
+  width: auto;
+  min-height: 52px;
+  border-radius: 16px;
+  background: var(--bg);
+  font-size: 1.625rem;
+  font-weight: 400;
+}
+
+.set-open .stepper > .btn:active {
+  background: var(--tint);
+}
+
+.set-open .stepper > .btn:first-child {
+  grid-area: less;
+}
+
+.set-open .stepper > .btn:last-of-type {
+  grid-area: more;
+}
+
+.set-open .stepper-field {
+  grid-area: field;
+}
+
+.set-open .stepper .input {
+  height: 78px;
+  padding: 0 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font-size: clamp(3rem, 16.5vw, 4.25rem);
+  font-weight: 450;
+  font-variant-numeric: normal;
+  letter-spacing: -0.055em;
+}
+
+.set-open .stepper .input-long {
+  font-size: 2.125rem;
+}
+
+.set-open .stepper-caption {
+  bottom: 4px;
+  font-size: 0.875rem;
+  font-weight: 450;
+}
+
+.stepper .input {
+  border-width: 0;
+  background: var(--surface);
+  font-weight: 500;
+}
+
+@media (max-width: 359px) {
+  .set-steppers {
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .set-open {
+    padding-inline: 12px;
+  }
+}
+
+/* A short screen: the number beside its buttons again. */
+@media (max-height: 700px) {
+  :root {
+    --rest-height: 68px;
+  }
+
+  .set-open .stepper .input {
+    height: 62px;
+    font-size: clamp(2.25rem, 12vw, 3rem);
+  }
+
+  .set-open .stepper {
+    grid-template-rows: auto 48px;
+  }
+
+  .set-open .stepper > .btn {
+    min-height: 48px;
+  }
+
+  .set-open {
+    padding-bottom: 12px;
+  }
+}
+
+.step {
+  color: var(--text);
+}
+
+.step-way {
+  font-weight: 450;
+}
+
+.log-bar {
+  border-top: 0;
+  background: var(--bg);
+}
+
+.log-main {
+  height: 60px;
+}
+
+:root:has(.log-bar) {
+  --bar-height: 78px;
+}
+
+.new-best {
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: var(--best);
+  color: var(--on-best);
+  font-weight: 550;
+  animation: arrive 0.5s var(--ease);
+}
+
+.new-best:empty {
+  animation: none;
+}
+
+/* The rest: a field of color that empties as the time runs out. */
+.rest-timer {
+  overflow: hidden;
+  inset-inline: 12px;
+  bottom: calc(var(--bar-total) + 4px);
+  height: calc(var(--rest-height) - 8px);
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--surface-2);
+  /* Nothing shows between it and the bar below. */
+  box-shadow: 0 3px 0 5px var(--bg);
+  animation: arrive 0.4s var(--ease);
+}
+
+.rest-left {
+  position: absolute;
+  inset: 0;
+  background: #bdd5c7;
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.rest-timer-row {
+  position: relative;
+  gap: 6px;
+  padding-inline: 18px 10px;
+}
+
+.rest-timer .btn {
+  min-height: 52px;
+  padding-inline: 13px;
+  border-color: transparent;
+  background: rgb(255 255 255 / 62%);
+}
+
+.rest-over {
+  color: var(--text);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.tabbar {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.tab {
+  font-weight: 500;
+}
+
+.tab svg {
+  stroke-width: 1.75;
+}
+
+.tab[aria-current='page'] {
+  color: var(--text);
+}
+
+.tab[aria-current='page'] svg {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+}
+
+.jump-row-current {
+  box-shadow: none;
+}
+
+.jump-row-current .list-title {
+  color: var(--accent);
+}
+
+@media (max-width: 359px) {
+  .rest-timer .num {
+    font-size: 2rem;
+  }
+
+  .rest-timer-row {
+    gap: 4px;
+    padding-inline: 14px 8px;
+  }
+
+  .rest-timer .btn {
+    padding-inline: 9px;
+  }
+}
+
+/* Figures that do not tick need no fixed width. */
+.card .num,
+.set-line,
+.set-list,
+.item-amount,
+.count,
+.day,
+.month .day,
+.active-progress {
+  font-variant-numeric: normal;
+}
+
+.card-title > a {
+  color: var(--text);
+}
+
+.set-list {
+  color: var(--text);
+}
+
+/* History */
+.history,
+.history-months {
+  gap: var(--space-6);
+}
+
+.history-bests {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--best);
+  color: var(--on-best);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.muscle-bar,
+.muscle-key {
+  border-radius: 4px;
+  background: #c3c8c1;
+}
+
+.muscle-this {
+  background: var(--accent);
+}
+
+.muscle-bars {
+  border-left: 0;
+}
+
+.chart-plot line {
+  stroke: #e9ebe6;
+}
+
+.chart-plot polyline {
+  stroke-width: 3;
+}
+
+.chart-plot polygon {
+  fill: var(--tint);
+  opacity: 0.6;
+}
+
+.chart-plot {
+  height: 200px;
+}
+
+.chart-latest {
+  font-weight: 600;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

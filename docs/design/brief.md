@@ -48,3 +48,17 @@ Studied 1 January 2027, on the references' live sites at phone size (Anduril als
 
 ## We reject
 Default dark cards, neon green, stacks of outlined boxes, decorative gradients, glow and glass, template dashboards, hype words, emoji, confetti. Also the easy cliche of each idea: black and gold "luxury watch", cream with a serif and terracotta "wellness", black with a monospace font "hacker terminal".
+
+
+## Third direction: the real app, restyled
+
+After the mockup, the owner said: too literal a copy of the references, the weight plates have no place here, the open
+feel is right, and features were missing. So:
+
+- No motif taken from another app. Nothing is drawn that does not say something about the workout.
+- Every screen and function of version 2 stays. The look is `src/look.css` on top of `src/styles.css`.
+- Open: one light ground, thin lines between rows, and a white sheet only for what is set or measured.
+- Size and tone carry the order, not weight. One dark button on a screen.
+- Color means something: green is done or suggested, the green field is the rest left, yellow is a new best.
+- Motion is short and never in the way: the rest field empties, a new best arrives. None with reduced motion.
+- Type: Instrument Sans (SIL Open Font License), bundled in `src/fonts` so that it works offline.

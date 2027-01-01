@@ -107,6 +107,9 @@ export default function ProgressChart({
           {ticks.map((tick) => (
             <line key={tick} x1="0" x2="100" y1={y(tick)} y2={y(tick)} />
           ))}
+          {spots.length > 1 && (
+            <polygon points={[`${spots[0].x},100`, ...spots.map((s) => `${s.x},${s.y}`), `${latest.x},100`].join(' ')} />
+          )}
           {spots.length > 1 && <polyline points={spots.map((s) => `${s.x},${s.y}`).join(' ')} />}
         </svg>
         {/* Not stretched, so that the dots stay round. */}

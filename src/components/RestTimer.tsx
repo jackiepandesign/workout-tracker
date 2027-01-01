@@ -22,6 +22,9 @@ export default function RestTimer({
   // Always from the clock, never counted, so a locked phone or a reload cannot make it drift.
   const secondsLeft = end === undefined ? 0 : Math.max(0, Math.ceil((end - Date.now()) / 1000))
   const running = secondsLeft > 0
+  // The whole rest is the most that was ever left of it.
+  const whole = useRef(1)
+  whole.current = running ? Math.max(whole.current, secondsLeft) : 1
 
   useEffect(() => {
     if (!running) return
@@ -48,6 +51,13 @@ export default function RestTimer({
   if (end === undefined) return null
   return (
     <section className="rest-timer" aria-label="Rest timer">
+      {running && (
+        <span
+          className="rest-left"
+          aria-hidden="true"
+          style={{ transform: `scaleX(${Math.max(0, (end! - Date.now()) / 1000 / whole.current)})` }}
+        />
+      )}
       <div className="rest-timer-row">
         {running && (
           <span className="num" role="timer" aria-label="Rest left">
