@@ -774,7 +774,7 @@ test('a double tap on the last Done leaves the next exercise alone', async ({ pa
   await expect(doneButton(page, 1, 'Plank')).toBeVisible()
 })
 
-test.describe('a double tap on a removal', () => {
+test.describe('a double tap in the list or on a set', () => {
   const twoDone = () => {
     const backup = JSON.parse(madeUpBackup(599))
     const active = backup.workouts.at(-1)
@@ -816,6 +816,36 @@ test.describe('a double tap on a removal', () => {
         }),
       ms,
     )
+
+  for (const gap of [800, 1000]) {
+    test(`on Finish in the list only asks, ${gap} ms apart and saving for 700 ms`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 })
+      // Long enough to scroll: a question at the lower edge moves up under the finger when it takes the focus.
+      const backup = JSON.parse(madeUpBackup(599))
+      const { exercises } = backup.workouts.at(-1)
+      const plank = exercises.at(-1)
+      for (let i = 1; i <= 4; i++) {
+        const sets = plank.sets.map((s: { id: string }) => ({ ...s, id: `${s.id}-${i}` }))
+        exercises.push({ ...plank, id: `${plank.id}-${i}`, sets })
+      }
+      await restore(page, JSON.stringify(backup))
+      for (const [across, down] of [0.25, 0.75].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [x, y]))) {
+        await page.goto('./#/workout/active')
+        await openList(page)
+        await button(page, 'Finish').evaluate((finish) => finish.scrollIntoView({ block: 'end' }))
+        const { x, y, width, height } = await box(button(page, 'Finish'))
+        await delaySaves(page, 700)
+        for (const pause of [gap, 300]) {
+          await page.touchscreen.tap(x + width * across, y + height * down)
+          await page.waitForTimeout(pause)
+        }
+        await expect(button(page, 'Finish workout')).toBeVisible()
+        expect((await storedActive(page)).status).toBe('active')
+        await page.goto('./#/workout')
+        await settled(page)
+      }
+    })
+  }
 
   // The last one comes just after a slow save has moved the page.
   for (const [gap, delay] of [

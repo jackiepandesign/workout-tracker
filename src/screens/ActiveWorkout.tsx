@@ -445,10 +445,7 @@ function Logger({
               <button
                 type="button"
                 className="btn btn-primary btn-block"
-                onClick={(event) => {
-                  ignoreDoubleTap(event)
-                  tapFinish()
-                }}
+                onClick={(event) => ignoreDoubleTap(event, tapFinish())}
               >
                 Finish
               </button>

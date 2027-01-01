@@ -17,7 +17,7 @@ export interface Actions {
   /** The key names what is changed, so that a failure is forgotten only when the same change succeeds. */
   save: (key: string, change: () => Promise<void>) => Promise<boolean>
   /** Like save, for numbers of the sets with these ids. */
-  saveNumbers: (key: string, setIds: string[], change: () => Promise<void>) => Promise<boolean>
+  saveNumbers: (key: string, parts: string[], change: () => Promise<void>) => Promise<boolean>
   editSet: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
   /** Takes the id of the exercise within the workout, not its exerciseId. */
   editNote: (id: string, note: string) => Promise<boolean>
@@ -27,28 +27,32 @@ export interface Actions {
 }
 
 /**
- * Which sets the advice would change, and whether the sets not done follow it. Left out are the lighter ones, such as
- * warmups: those that still have a lighter weight they were filled in with, and those changed by hand from one.
+ * Which sets the advice would change, and whether the sets not done follow it. The change leaves out the lighter ones,
+ * such as warmups: those that still have a lighter weight they were filled in with, and those changed by hand from
+ * one. What is said to follow is stricter and leaves out only weights that were a warmup last time.
  */
 function compareWithAdvice(advice: Advice, lastSets: SetEntry[], previous: SetEntry[], sets: StoredSet[], unit: Unit) {
   const weightOf = (s: SetEntry) => convert(s.weight, s.unit, unit)
   const working = weightOf(topSet('weight', lastSets))
   const filledIn = prefillSets(previous, Math.max(sets.length, previous.length), unit).map(weightOf)
   const unmatched = filledIn.filter((weight) => weight < working)
+  const warmup = Math.max(...unmatched)
   const isLighter = (s: StoredSet, index: number) => {
     const match = unmatched.indexOf(weightOf(s))
     if (match >= 0) return unmatched.splice(match, 1).length > 0
-    return weightOf(s) < working && filledIn[index] < working
+    if (weightOf(s) >= working || filledIn[index] >= working) return false
+    // With sets removed, the places no longer match, so it must also be nearer to a warmup.
+    return sets.length >= previous.length || weightOf(s) - warmup < working - weightOf(s)
   }
   const follows = (s: StoredSet) => {
     if (advice.kind === 'time') return s.seconds === advice.seconds
     if (weightOf(s) !== advice.weight) return false
     return advice.kind === 'heavier' || (s.done ? s.reps >= advice.reps : s.reps === advice.reps)
   }
-  const counting = sets.filter((s, i) => !isLighter(s, i))
+  const counting = sets.filter((s) => weightOf(s) > warmup)
   const left = counting.filter((s) => !s.done)
   return {
-    toChange: left.filter((s) => !follows(s)).map((s) => s.id),
+    toChange: sets.filter((s, i) => !isLighter(s, i) && !s.done && !follows(s)).map((s) => s.id),
     // With none left, the last one says what was used.
     follows: counting.length > 0 && (left.length > 0 ? left : counting.slice(-1)).every(follows),
   }
@@ -101,7 +105,10 @@ export default function ExerciseCard({
     saveTyping()
     const { kind: _, ...numbers } = advice
     const change = () => updateSetsLeft(workoutId, setIds, numbers)
-    if (await actions.saveNumbers(`use advice ${id}`, setIds, change)) setUsed((n) => n + 1)
+    // The number it is about. Setting that one by hand instead is as good.
+    const aim = advice.kind === 'heavier' ? 'weight' : advice.kind === 'time' ? 'seconds' : 'reps'
+    const parts = setIds.map((setId) => `${setId} ${aim}`)
+    if (await actions.saveNumbers(`use advice ${id}`, parts, change)) setUsed((n) => n + 1)
   }
 
   function adviceLine() {

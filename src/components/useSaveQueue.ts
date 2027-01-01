@@ -9,9 +9,9 @@ export function useSaveQueue() {
   const [failed, setFailed] = useState<string[]>([])
   // Settles when the latest change is saved.
   const saved = useRef(Promise.resolve(true))
-  // Failed changes of numbers or a note that no Done or Finish has been held back for yet, by key, with the ids of
-  // the sets or the exercise they were for.
-  const failedEdits = useRef(new Map<string, string[]>())
+  // Failed changes of numbers or a note, by key: what is still to be put right, such as "<set id> weight", and
+  // whether a Done or Finish has been held back for it.
+  const failedEdits = useRef(new Map<string, { parts: string[]; asked: boolean }>())
 
   /** The key names what is changed. The promise reports false on failure and never rejects. */
   function save(key: string, change: () => Promise<void>): Promise<boolean> {
@@ -29,18 +29,31 @@ export function useSaveQueue() {
     return trackSave(saved.current)
   }
 
-  /** Like save, for numbers or a note: after a failure, the next Done, Finish or the like is held back once. */
-  function saveNumbers(key: string, ids: string[], change: () => Promise<void>): Promise<boolean> {
+  /**
+   * Like save, for numbers or a note: after a failure, the next Done, Finish or the like is held back once. The
+   * parts say what it is for, such as "<set id> weight". Saving the same part later in any way puts it right.
+   */
+  function saveNumbers(key: string, parts: string[], change: () => Promise<void>): Promise<boolean> {
     return save(key, async () => {
-      failedEdits.current.set(key, ids)
+      failedEdits.current.set(key, { parts, asked: false })
       await change()
-      failedEdits.current.delete(key)
+      for (const [other, edit] of failedEdits.current) {
+        edit.parts = edit.parts.filter((part) => !parts.includes(part))
+        if (edit.parts.length > 0) continue
+        failedEdits.current.delete(other)
+        setFailed((keys) => keys.filter((k) => k !== other))
+      }
     })
   }
 
   function saveEdit(key: string, edit: Edit): Promise<boolean> {
     // At once, and not when its turn comes, because the page may be closing.
-    return saveNumbers(key, [edit.id], rememberEdit(edit))
+    const fields = 'note' in edit ? ['note'] : Object.keys(edit.set).filter((field) => field !== 'unit')
+    return saveNumbers(
+      key,
+      fields.map((field) => `${edit.id} ${field}`),
+      rememberEdit(edit),
+    )
   }
 
   /**
@@ -48,8 +61,10 @@ export function useSaveQueue() {
    * the message and the old number on screen the user can go on by tapping again.
    */
   function takeFailedEdit(id?: string): boolean {
-    const found = [...failedEdits.current].filter(([, ids]) => id === undefined || ids.includes(id))
-    for (const [key] of found) failedEdits.current.delete(key)
+    const found = [...failedEdits.current.values()].filter(
+      ({ parts, asked }) => !asked && (id === undefined || parts.some((part) => part.startsWith(`${id} `))),
+    )
+    for (const edit of found) edit.asked = true
     return found.length > 0
   }
 

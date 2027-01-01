@@ -731,8 +731,54 @@ describe('advice', () => {
     await putActive([bench(set(65, 12), set(120, 12), set(120, 12))])
     await open()
     fireEvent.click(await button('Use 125'))
+    await waitFor(async () => expect(await storedSets()).toEqual([[set(65, 12), set(125, 12), set(125, 12)]]))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Use 125' })).not.toBeInTheDocument())
+    // Heavier than any warmup of last time, so this does not claim that every set has the new weight.
+    expect(screen.getByText('Try 125')).toBeVisible()
+    fireEvent.click(await doneButton())
+    expect(await screen.findByText('Using 125')).toBeVisible()
+  })
+
+  it('is not fooled by a warmup that was removed', async () => {
+    await lastTime(set(60, 12, true), set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12), set(120, 12))])
+    await open()
+    fireEvent.click(await button('Use 125'))
     await screen.findByText('Using 125')
-    expect(await storedSets()).toEqual([[set(65, 12), set(125, 12), set(125, 12)]])
+    const { lessWeight } = await benchRow()
+    for (let i = 0; i < 2; i++) fireEvent.click(lessWeight)
+    expect(await screen.findByText('Try 125')).toBeVisible()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    expect(await storedSets()).toEqual([[set(125, 12), set(125, 12)]])
+  })
+
+  it('does not hold back Done after the suggested weight was set by hand instead', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12))])
+    await open()
+    failNextSave()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByRole('alert')
+    fireEvent.click((await benchRow()).moreWeight)
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    fireEvent.click(await doneButton())
+    await waitFor(async () => expect(await storedSet()).toEqual(set(125, 12, true)))
+  })
+
+  it('still holds back Done for the sets not put right by hand, and when only the reps were changed', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12), set(120, 12))])
+    await open()
+    failNextSave()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByRole('alert')
+    fireEvent.click((await benchRow(1)).moreWeight)
+    fireEvent.click((await benchRow(2)).moreReps)
+    fireEvent.click(await doneButton(2))
+    await settle()
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(await storedSets()).toEqual([[set(125, 12), set(120, 13)]])
   })
 
   it('logs the prefilled numbers when ignored', async () => {
@@ -822,7 +868,7 @@ describe('keeping the screen on', () => {
     })
     await putActive([bench(set(135, 8))])
     const user = await open()
-    expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+    await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith('screen'))
 
     locks[0].released = true
     fireEvent(document, new Event('visibilitychange'))
