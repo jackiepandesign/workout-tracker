@@ -151,6 +151,8 @@ async function restore(page: Page, json: string) {
   await chooseBackup(page, json)
   await button(page, 'Replace everything').click()
   await expect(page.getByText('Backup restored.')).toBeVisible()
+  // A second tap in the same place is ignored for a moment.
+  await settled(page)
 }
 
 /** No sideways scrolling, and every visible control at least 48 px high and wide. */
@@ -755,4 +757,112 @@ test('a double tap on the last Done leaves the next exercise alone', async ({ pa
   }
   await expect(heading(page, 'Plank')).toBeVisible()
   await expect(doneButton(page, 1, 'Plank')).toBeVisible()
+})
+
+test.describe('a double tap on a removal', () => {
+  const twoDone = () => {
+    const backup = JSON.parse(madeUpBackup(599))
+    const active = backup.workouts.at(-1)
+    for (const exercise of active.exercises) for (const set of exercise.sets) set.done = true
+    return JSON.stringify(backup)
+  }
+
+  const storedActive = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<{ status: string; exercises: { sets: { done: boolean }[] }[] }>((done) => {
+          const opening = indexedDB.open('workout-tracker')
+          opening.onsuccess = () => {
+            const reading = opening.result.transaction('workouts').objectStore('workouts').get('active')
+            reading.onsuccess = () => {
+              opening.result.close()
+              done(reading.result)
+            }
+          }
+        }),
+    )
+
+  /** Makes every save wait for this long, as on a busy phone. */
+  const delaySaves = (page: Page, ms: number) =>
+    page.evaluate(
+      (ms) =>
+        new Promise<void>((started) => {
+          const opening = indexedDB.open('workout-tracker')
+          opening.onsuccess = () => {
+            const store = opening.result.transaction('workouts', 'readwrite').objectStore('workouts')
+            const end = performance.now() + ms
+            const hold = () => {
+              if (performance.now() > end) return opening.result.close()
+              store.count().onsuccess = hold
+            }
+            hold()
+            started()
+          }
+        }),
+      ms,
+    )
+
+  async function doubleTap(page: Page, target: Locator, gap: number) {
+    const { x, y, width, height } = await box(target)
+    for (const pause of [gap, 900]) {
+      await page.touchscreen.tap(x + width / 2, y + height / 2)
+      await page.waitForTimeout(pause)
+    }
+  }
+
+  // The last one comes just after a slow save has moved the page.
+  for (const [gap, delay] of [
+    [120, 0],
+    [250, 0],
+    [800, 700],
+  ]) {
+    test(`removes only the exercise, ${gap} ms apart and saving for ${delay} ms`, async ({ page }) => {
+      await restore(page, twoDone())
+      await page.goto('./#/workout/active')
+      await openList(page)
+      for (const name of [LONG_NAME, 'Plank']) {
+        await button(page, `Remove ${name}`).click()
+        await settled(page)
+        if (delay) await delaySaves(page, delay)
+        await doubleTap(page, button(page, 'Yes, remove'), gap)
+        await expect(button(page, `Remove ${name}`)).toBeHidden()
+        await expect(button(page, 'Discard workout')).toBeVisible()
+        await expect(page.getByRole('dialog')).toHaveCount(1)
+      }
+      expect(await storedActive(page)).toMatchObject({ status: 'active', exercises: [] })
+    })
+
+    test(`removes only the done set, ${gap} ms apart and saving for ${delay} ms`, async ({ page }) => {
+      await restore(page, twoDone())
+      await page.goto('./#/workout/active')
+      await openList(page)
+      await button(page, /^Single-arm/).click()
+      for (const left of [2, 1, 0]) {
+        await settled(page)
+        await doneLine(page, 1).click()
+        await button(page, `Remove ${LONG_NAME} set 1`).click()
+        await settled(page)
+        if (delay) await delaySaves(page, delay)
+        await doubleTap(page, button(page, 'Yes, remove'), gap)
+        await expect(heading(page, LONG_NAME)).toBeVisible()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(page.getByRole('group', { name: /set \d/ })).toHaveCount(0)
+        const { status, exercises } = await storedActive(page)
+        expect(status).toBe('active')
+        expect(exercises.map((e) => e.sets.length)).toEqual([left, 2])
+      }
+    })
+
+    test(`removes only an exercise with nothing done, ${gap} ms apart and saving for ${delay} ms`, async ({ page }) => {
+      await restore(page, madeUpBackup(599))
+      await page.goto('./#/workout/active')
+      await openList(page)
+      if (delay) await delaySaves(page, delay)
+      await doubleTap(page, button(page, 'Remove Plank'), gap)
+      await expect(button(page, 'Remove Plank')).toBeHidden()
+      await expect(page.getByRole('dialog')).toHaveCount(1)
+      await expect(button(page, 'Discard workout')).toBeVisible()
+      expect((await storedActive(page)).exercises).toHaveLength(1)
+    })
+  }
 })

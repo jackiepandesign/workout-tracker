@@ -36,7 +36,8 @@ export default function SetFocus({
   /** Saves the change; false if that failed. */
   onChange: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
   onUndo: (setId: string) => void
-  onRemove: (setId: string) => void
+  /** Settles when it is saved. */
+  onRemove: (setId: string) => Promise<unknown> | void
 }) {
   const valueOf = (set: StoredSet) =>
     timed ? timeOfSet(set) : setLabel(convert(set.weight, set.unit, unit), set.reps, unit)
@@ -94,7 +95,7 @@ function OpenSet({
   unit: Unit
   onChange: (patch: Partial<SetEntry>) => Promise<boolean>
   onUndo: () => void
-  onRemove: () => void
+  onRemove: () => Promise<unknown> | void
 }) {
   const [confirming, setConfirming] = useState(false)
 
@@ -128,7 +129,7 @@ function OpenSet({
             type="button"
             className="btn btn-ghost set-remove"
             aria-label={`Remove ${label}`}
-            onClick={() => (set.done ? setConfirming(true) : onRemove())}
+            onClick={(event) => (set.done ? setConfirming(true) : ignoreDoubleTap(event, onRemove()))}
           >
             Remove
           </button>
@@ -172,7 +173,7 @@ function OpenSet({
           danger
           onConfirm={() => {
             setConfirming(false)
-            onRemove()
+            return onRemove()
           }}
           onCancel={() => setConfirming(false)}
         />

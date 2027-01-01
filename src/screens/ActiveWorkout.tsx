@@ -9,7 +9,8 @@ import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { saveTyping } from '../components/saveTyping'
-import { trackSave, useSaved } from '../components/useSaved'
+import { useSaved } from '../components/useSaved'
+import { useSaveQueue } from '../components/useSaveQueue'
 import { db } from '../data/db'
 import {
   activeWorkout,
@@ -24,7 +25,6 @@ import {
   swapExercise,
   updateSet,
 } from '../data/store'
-import { rememberEdit, type Edit } from '../data/unsavedEdits'
 import { beatsBest } from '../domain/coach'
 import { exerciseLabels, plural, setLabel, timeOfSet } from '../domain/labels'
 import { sessions } from '../domain/stats'
@@ -97,7 +97,6 @@ function Logger({
   const [listOpen, setListOpen] = useState(false)
   const [picking, setPicking] = useState<'add' | { swap: string; label: string }>()
   const [asking, setAsking] = useState<'finish' | 'discard'>()
-  const [failed, setFailed] = useState<string[]>([])
   const { unit } = settings
   const labels = exerciseLabels(
     workout.exercises.map((e) => e.exerciseId),
@@ -109,36 +108,8 @@ function Logger({
   useWakeLock(settings.keepAwake !== false)
   useKeyboardInset()
 
-  // Changes are saved one at a time in the order of the taps. Settles when the latest one is saved.
-  const saved = useRef(Promise.resolve(true))
-  // Failed changes of a weight, reps or note that no Done or Finish has been held back for yet.
-  const failedEdits = useRef(new Set<string>())
+  const { hasFailed, save, saveNumbers, saveEdit, takeFailedEdit, typingSaved, dismissFailures } = useSaveQueue()
   const lastRemoval = useRef(-Infinity)
-
-  const save: Actions['save'] = (key, change) => {
-    saved.current = saved.current.then(change).then(
-      () => {
-        setFailed((keys) => keys.filter((k) => k !== key))
-        return true
-      },
-      (e) => {
-        console.error(e)
-        setFailed((keys) => [...keys.filter((k) => k !== key), key])
-        return false
-      },
-    )
-    return trackSave(saved.current)
-  }
-
-  function saveEdit(key: string, edit: Edit) {
-    // At once, and not when its turn comes, because the page may be closing.
-    const change = rememberEdit(edit)
-    return save(key, async () => {
-      failedEdits.current.add(key)
-      await change()
-      failedEdits.current.delete(key)
-    })
-  }
 
   const editSet: Actions['editSet'] = (setId, patch) =>
     saveEdit(`${setId} ${Object.keys(patch)}`, { workoutId: workout.id, id: setId, set: patch })
@@ -146,19 +117,9 @@ function Logger({
   const editNote: Actions['editNote'] = (id, note) =>
     saveEdit(`${id} note`, { workoutId: workout.id, id, note })
 
-  /**
-   * True if an edit has failed, of one set or of any. Asking clears it: the action is held back once, and with
-   * the message and the old number on screen the user can go on by tapping again.
-   */
-  function takeFailedEdit(setId = ''): boolean {
-    const keys = [...failedEdits.current].filter((key) => key.startsWith(setId))
-    for (const key of keys) failedEdits.current.delete(key)
-    return keys.length > 0
-  }
-
   // The exercise to show when none is stored, as in a workout from version 1. Fixed, so that undoing a set of an
   // earlier exercise does not move there.
-  const [fallbackId, setFallbackId] = useState(
+  const [fallbackId] = useState(
     () => (nextWithSetsLeft(workout.exercises) ?? workout.exercises.at(-1))?.id,
   )
   const [shownId, setShownId] = useSaved(workout.currentId ?? fallbackId, (id) =>
@@ -229,7 +190,7 @@ function Logger({
     const now = performance.now()
     if (now - lastRemoval.current <= DOUBLE_TAP_MS) return
     lastRemoval.current = now
-    save(key, change)
+    return save(key, change)
   }
 
   function leave(path: string, change: () => Promise<unknown>) {
@@ -248,13 +209,6 @@ function Logger({
 
   const finishNow = () => leave('/history', () => finish(workout.id))
   const discard = () => leave('/workout', () => deleteWorkout(workout.id))
-
-  /** Saves what is being typed and waits for all changes. False if an edit was lost. */
-  async function typingSaved(): Promise<boolean> {
-    saveTyping()
-    await saved.current
-    return !takeFailedEdit()
-  }
 
   // Not opened after a failed edit, because the picker would cover the message.
   async function openSwap(id: string, label: string) {
@@ -285,16 +239,18 @@ function Logger({
     }
   }
 
-  function removeFromList(id: string, hasDoneSets: boolean) {
+  function removeFromList(id: string) {
     askedToMove.current = true
+    let nextId: string | undefined
     if (id === current?.id) {
       const others = workout.exercises.filter((e) => e.id !== id)
       const before = workout.exercises[index - 1]?.id
-      setFallbackId((nextWithSetsLeft(others, before) ?? others[index] ?? others.at(-1))?.id)
+      nextId = (nextWithSetsLeft(others, before) ?? others[index] ?? others.at(-1))?.id
     }
-    const change = () => removeExercise(workout.id, id)
-    if (hasDoneSets) save(`remove ${id}`, change)
-    else remove(`remove ${id}`, change)
+    const change = () => removeExercise(workout.id, id, nextId)
+    // With done sets the user has just confirmed it, and the question ignores double taps.
+    const confirmed = workout.exercises.some((e) => e.id === id && countSets([e]).done > 0)
+    return confirmed ? save(`remove ${id}`, change) : remove(`remove ${id}`, change)
   }
 
   async function tapFinish() {
@@ -379,14 +335,7 @@ function Logger({
     return `New best: ${what}${exercise === current ? '' : ` · ${labelOf(exercise.id)}`}`
   }
 
-  const error = failed.length > 0 && (
-    <SaveError
-      onDismiss={() => {
-        setFailed([])
-        failedEdits.current.clear()
-      }}
-    />
-  )
+  const error = hasFailed && <SaveError onDismiss={dismissFailures} />
 
   const neighbourButton = (way: 'Previous' | 'Next', to: number) => {
     const exercise = workout.exercises[to]
@@ -447,7 +396,7 @@ function Logger({
           unit={unit}
           finished={finished}
           openId={openSet?.id}
-          actions={{ save, editSet, editNote, undoSet, remove }}
+          actions={{ save, saveNumbers, editSet, editNote, undoSet, remove }}
           onOpenSet={(set) => {
             choseSet.current = true
             setOpened({ id: set.id, wasDone: set.done })
@@ -533,7 +482,7 @@ function Logger({
               }
               confirm="Finish workout"
               onConfirm={async () => {
-                if (await typingSaved()) finishNow()
+                if (await typingSaved()) await finishNow()
               }}
               onCancel={() => setAsking(undefined)}
             />

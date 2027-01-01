@@ -213,11 +213,12 @@ export function removeSet(workoutId: string, setId: string): Promise<void> {
   })
 }
 
-/** Takes the id of the exercise within the workout, not its exerciseId. */
-export function removeExercise(workoutId: string, id: string): Promise<void> {
+/** Takes ids of exercises within the workout, not their exerciseIds: the one to remove and the one to show then. */
+export function removeExercise(workoutId: string, id: string, nextId?: string): Promise<void> {
   return editActive(workoutId, (w) => {
     w.exercises = w.exercises.filter((e) => e.id !== id)
-    if (w.currentId === id) delete w.currentId
+    if (w.exercises.some((e) => e.id === nextId)) w.currentId = nextId
+    else if (w.currentId === id) delete w.currentId
   })
 }
 

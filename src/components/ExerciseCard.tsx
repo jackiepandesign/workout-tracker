@@ -4,7 +4,7 @@ import { addSet, removeSet, updateSetsLeft } from '../data/store'
 import { advise, type Advice } from '../domain/coach'
 import { sessions, topSet } from '../domain/stats'
 import { convert } from '../domain/units'
-import { setsOfEntry, summarizeSets } from '../domain/workout'
+import { prefillSets, setsOfEntry, summarizeSets } from '../domain/workout'
 import type { SetEntry, StoredExercise, StoredSet, StoredWorkout, Unit } from '../types'
 import AdviceLine from './AdviceLine'
 import { ignoreDoubleTap } from './doubleTap'
@@ -16,27 +16,42 @@ import SetFocus from './SetFocus'
 export interface Actions {
   /** The key names what is changed, so that a failure is forgotten only when the same change succeeds. */
   save: (key: string, change: () => Promise<void>) => Promise<boolean>
+  /** Like save, for numbers of the sets with these ids. */
+  saveNumbers: (key: string, setIds: string[], change: () => Promise<void>) => Promise<boolean>
   editSet: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
   /** Takes the id of the exercise within the workout, not its exerciseId. */
   editNote: (id: string, note: string) => Promise<boolean>
   undoSet: (setId: string) => void
   /** Like save, but ignores the second tap of a double tap, which can land on what moved into the gap. */
-  remove: (key: string, change: () => Promise<void>) => void
+  remove: (key: string, change: () => Promise<void>) => Promise<boolean> | void
 }
 
-/** Which sets the advice still has to change, and whether the sets follow it already. */
-function compareWithAdvice(advice: Advice, lastSets: SetEntry[], sets: StoredSet[], unit: Unit) {
+/**
+ * Which sets the advice would change, and whether the sets not done follow it. Left out are the lighter ones, such as
+ * warmups: those that still have a lighter weight they were filled in with, and those changed by hand from one.
+ */
+function compareWithAdvice(advice: Advice, lastSets: SetEntry[], previous: SetEntry[], sets: StoredSet[], unit: Unit) {
   const weightOf = (s: SetEntry) => convert(s.weight, s.unit, unit)
   const working = weightOf(topSet('weight', lastSets))
-  const follows = (s: SetEntry) => {
-    if (advice.kind === 'time') return s.seconds === advice.seconds
-    return weightOf(s) === advice.weight && (advice.kind === 'heavier' || s.reps === advice.reps)
+  const filledIn = prefillSets(previous, Math.max(sets.length, previous.length), unit).map(weightOf)
+  const unmatched = filledIn.filter((weight) => weight < working)
+  const isLighter = (s: StoredSet, index: number) => {
+    const match = unmatched.indexOf(weightOf(s))
+    if (match >= 0) return unmatched.splice(match, 1).length > 0
+    return weightOf(s) < working && filledIn[index] < working
   }
-  const left = sets.filter((s) => !s.done)
-  const toChange = left.filter((s) => weightOf(s) === working && !follows(s))
-  // Not the lighter warmup sets.
-  const counting = (left.length > 0 ? left : sets).filter((s) => weightOf(s) >= working)
-  return { toChange: toChange.map((s) => s.id), follows: counting.length > 0 && counting.every(follows) }
+  const follows = (s: StoredSet) => {
+    if (advice.kind === 'time') return s.seconds === advice.seconds
+    if (weightOf(s) !== advice.weight) return false
+    return advice.kind === 'heavier' || (s.done ? s.reps >= advice.reps : s.reps === advice.reps)
+  }
+  const counting = sets.filter((s, i) => !isLighter(s, i))
+  const left = counting.filter((s) => !s.done)
+  return {
+    toChange: left.filter((s) => !follows(s)).map((s) => s.id),
+    // With none left, the last one says what was used.
+    follows: counting.length > 0 && (left.length > 0 ? left : counting.slice(-1)).every(follows),
+  }
 }
 
 /** The exercise being done, with its sets. Remount it (key) for another exercise. */
@@ -85,19 +100,18 @@ export default function ExerciseCard({
   async function use(advice: Advice, setIds: string[]) {
     saveTyping()
     const { kind: _, ...numbers } = advice
-    if (await actions.save(`use advice ${id}`, () => updateSetsLeft(workoutId, setIds, numbers))) {
-      setUsed((n) => n + 1)
-    }
+    const change = () => updateSetsLeft(workoutId, setIds, numbers)
+    if (await actions.saveNumbers(`use advice ${id}`, setIds, change)) setUsed((n) => n + 1)
   }
 
   function adviceLine() {
-    if (!advice) return null
-    const { toChange, follows } = compareWithAdvice(advice, lastSets, sets, unit)
+    if (!advice || !previous) return null
+    const { toChange, follows } = compareWithAdvice(advice, lastSets, previous.sets, sets, unit)
     return (
       <AdviceLine
         advice={advice}
         longest={Math.max(...lastSets.map((s) => s.seconds ?? 0))}
-        using={used > 0 || follows}
+        using={follows}
         onUse={toChange.length > 0 ? () => use(advice, toChange) : undefined}
       />
     )
@@ -138,7 +152,7 @@ export default function ExerciseCard({
         onUndo={actions.undoSet}
         onRemove={(setId) => {
           saveTyping()
-          actions.remove(`remove ${setId}`, () => removeSet(workoutId, setId))
+          return actions.remove(`remove ${setId}`, () => removeSet(workoutId, setId))
         }}
       />
       <div className="actions">

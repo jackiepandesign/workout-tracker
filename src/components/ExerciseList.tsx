@@ -29,8 +29,8 @@ export default function ExerciseList({
   children: ReactNode
   onJump: (id: string) => void
   onAdd: () => void
-  /** With done sets, the user has confirmed it. */
-  onRemove: (id: string, hasDoneSets: boolean) => void
+  /** The user has confirmed it if the exercise has done sets. Settles when it is saved. */
+  onRemove: (id: string) => Promise<unknown> | void
   onClose: () => void
 }) {
   const [confirmingId, setConfirmingId] = useState<string>()
@@ -65,7 +65,7 @@ export default function ExerciseList({
                     type="button"
                     className="btn btn-icon btn-ghost jump-remove"
                     aria-label={`Remove ${labels[i]}`}
-                    onClick={() => (done > 0 ? setConfirmingId(id) : onRemove(id, false))}
+                    onClick={(event) => (done > 0 ? setConfirmingId(id) : ignoreDoubleTap(event, onRemove(id)))}
                   >
                     ×
                   </button>
@@ -78,7 +78,7 @@ export default function ExerciseList({
                     danger
                     onConfirm={() => {
                       setConfirmingId(undefined)
-                      onRemove(id, true)
+                      return onRemove(id)
                     }}
                     onCancel={() => setConfirmingId(undefined)}
                   />

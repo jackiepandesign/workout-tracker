@@ -602,6 +602,19 @@ describe('one exercise at a time', () => {
     expect((await storedSet()).weight).toBe(150)
   })
 
+  it('shows the same exercise after a reload when the one shown was removed', async () => {
+    await putActive([bench(set(135, 8)), dip(set(0, 10, true)), deadlift(set(225, 5)), { exerciseId: 'squat', sets: [set(185, 5)] }])
+    const user = await open()
+    await user.click(await button('Next exercise: Dip'))
+    await user.click(await button('Next exercise: Deadlift'))
+    await shown('Deadlift')
+    await removeExercise('Deadlift')
+    await shown('Squat')
+    cleanup()
+    await open()
+    expect(await shown('Squat')).toBeVisible()
+  })
+
   it('hides the tab bar, and Back keeps the workout and its rest timer', async () => {
     await putActive([bench(set(135, 8))], { restEndsAt: NOW + 60_000 })
     const user = await open()
@@ -650,6 +663,75 @@ describe('advice', () => {
     expect((await benchRow()).weight).toHaveValue('125')
     await settle()
     expect(await storedSets()).toEqual([[set(125, 12), set(125, 12)]])
+  })
+
+  it.each([
+    ['Done', () => doneButton()],
+    ['Next', () => button(/^Next exercise/)],
+    ['the list', () => button(/show all$/)],
+  ])('holds back %s once when the suggested numbers were not saved', async (name, find) => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12), set(120, 12)), { exerciseId: 'dip', sets: [set(0, 8)] }])
+    await open()
+    const use = await button('Use 125')
+    const next = await find()
+    failNextSave()
+    fireEvent.click(use)
+    fireEvent.click(next)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
+    await settle()
+    expect((await storedSets())[0]).toEqual([set(120, 12), set(120, 12)])
+    expect(await screen.findByRole('heading', { level: 2, name: 'Bench press' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(next)
+    if (name === 'Done') {
+      await waitFor(async () => expect((await storedSets())[0]).toEqual([set(120, 12, true), set(120, 12)]))
+      // Told once is enough, also for the other sets.
+      await doneButton(2)
+      await settle()
+      await settle()
+      fireEvent.click(next)
+      await waitFor(async () => expect((await storedSet(0, 1)).done).toBe(true))
+      await settle()
+    }
+  })
+
+  it('does not hold back Done once the suggested numbers are saved after all', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12))])
+    await open()
+    failNextSave()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByRole('alert')
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(await doneButton())
+    await waitFor(async () => expect(await storedSet()).toEqual(set(125, 12, true)))
+  })
+
+  it('no longer says it is used once a set is changed by hand, and can be used again', async () => {
+    await lastTime(set(60, 12, true), set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(60, 12, true), set(120, 12), set(120, 12))])
+    await open()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    const { lessWeight } = await benchRow(2)
+    for (let i = 0; i < 3; i++) fireEvent.click(lessWeight)
+    expect(await screen.findByText('Try 125')).toBeVisible()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    expect(await storedSets()).toEqual([[set(60, 12, true), set(125, 12), set(125, 12)]])
+  })
+
+  it('leaves a warmup set that was changed by hand as it is', async () => {
+    await lastTime(set(60, 12, true), set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(65, 12), set(120, 12), set(120, 12))])
+    await open()
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    expect(await storedSets()).toEqual([[set(65, 12), set(125, 12), set(125, 12)]])
   })
 
   it('logs the prefilled numbers when ignored', async () => {

@@ -591,6 +591,15 @@ describe('the current exercise', () => {
     expect(await workout(id)).not.toHaveProperty('currentId')
   })
 
+  it('passes to the exercise given when the one shown is removed, unless that is gone', async () => {
+    const id = await start()
+    const [bench, dip] = (await workout(id)).exercises
+    await removeExercise(id, bench.id, dip.id)
+    expect(await current(id)).toBe(dip.id)
+    await removeExercise(id, dip.id, bench.id)
+    expect(await workout(id)).not.toHaveProperty('currentId')
+  })
+
   it.each([0, 1])('moves to the exercise swapped in for it, with %d sets done', async (done) => {
     const id = await start()
     if (done) await updateSet(id, await setId(id, 0, 0), { done: true })
