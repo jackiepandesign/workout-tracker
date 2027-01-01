@@ -45,13 +45,30 @@ async function open(path = '/workout/active') {
 }
 
 const stored = async () => (await db.workouts.get('now'))!
+/** The exercises of the active workout, whatever its id. */
+const storedActive = async () => (await db.workouts.where('status').equals('active').first())!.exercises
 const plain = ({ weight, unit, reps, done }: SetEntry): SetEntry => ({ weight, unit, reps, done })
 /** The stored sets of each exercise, without ids. */
 const storedSets = async () => (await stored()).exercises.map((e) => e.sets.map(plain))
 const storedSet = async (exercise = 0, index = 0) => (await storedSets())[exercise][index]
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
+/** The set that is open, with its controls. */
 const row = (name: string) => screen.findByRole('group', { name })
+/** The one-line button of a set that is not open. */
+const line = (number: number) => button(new RegExp(`^Set ${number}(, done)?: `))
+const lines = () => screen.queryAllByRole('button', { name: /^Set \d/ }).map((b) => b.getAttribute('aria-label'))
+const doneButton = (number = 1, exercise = 'Bench press') => button(`Done · set ${number}, ${exercise}`)
+/** The list of the workout's exercises, which it opens. */
+async function openList() {
+  fireEvent.click(await button(/show all$/))
+  return within(await screen.findByRole('dialog', { name: 'Push day' }))
+}
+const removeExercise = async (name: string) =>
+  fireEvent.click((await openList()).getByRole('button', { name: `Remove ${name}` }))
+/** Opens the set if it is not open yet. */
 const benchRow = async (number = 1) => {
+  await screen.findByRole('region', { name: 'Bench press' })
+  if (!screen.queryByRole('group', { name: `Bench press set ${number}` })) fireEvent.click(await line(number))
   const group = await row(`Bench press set ${number}`)
   return {
     weight: within(group).getByRole('textbox', { name: /weight/i }),
@@ -59,7 +76,6 @@ const benchRow = async (number = 1) => {
     moreWeight: within(group).getByRole('button', { name: /increase weight/i }),
     lessWeight: within(group).getByRole('button', { name: /decrease weight/i }),
     moreReps: within(group).getByRole('button', { name: /increase reps/i }),
-    done: within(group).getByRole('button', { name: /^done/i }),
   }
 }
 
@@ -101,12 +117,12 @@ describe('sets', () => {
   it('stores a stepped weight and done', async () => {
     await putActive([bench(set(135, 8))])
     const user = await open()
-    const { moreWeight, done } = await benchRow()
+    const { moreWeight } = await benchRow()
     await user.click(moreWeight)
-    await user.click(done)
+    await user.click(await doneButton())
 
     await waitFor(async () => expect(await storedSet()).toEqual(set(140, 8, true)))
-    await waitFor(() => expect(done).toHaveAttribute('aria-pressed', 'true'))
+    await waitFor(() => expect(lines()).toEqual(['Set 1, done: 140 lb × 8']))
   })
 
   it('restores the old weight when the typed one is cleared', async () => {
@@ -148,10 +164,10 @@ describe('sets', () => {
   it('saves a typed weight when Done is tapped, even if the tap does not leave the field', async () => {
     await putActive([bench(set(135, 8))])
     await open()
-    const { weight, done } = await benchRow()
+    const { weight } = await benchRow()
     weight.focus()
     fireEvent.change(weight, { target: { value: '150' } })
-    fireEvent.click(done)
+    fireEvent.click(await doneButton())
 
     await waitFor(async () => expect(await storedSet()).toEqual(set(150, 8, true)))
   })
@@ -159,10 +175,8 @@ describe('sets', () => {
   it('saves a typed weight before finishing', async () => {
     await putActive([bench(set(135, 8, true))])
     await open()
-    const { weight } = await benchRow()
-    weight.focus()
-    fireEvent.change(weight, { target: { value: '150' } })
-    fireEvent.click(await button('Finish'))
+    typeWithoutLeaving((await benchRow()).weight, '150')
+    fireEvent.click((await openList()).getByRole('button', { name: 'Finish' }))
 
     await waitFor(async () => expect((await stored()).status).toBe('finished'))
     expect((await storedSet()).weight).toBe(150)
@@ -207,7 +221,8 @@ describe('sets', () => {
   it('makes a done set not done again and leaves the rest alone', async () => {
     await putActive([bench(set(135, 8, true))], { restEndsAt: NOW + 40_000 })
     const user = await open()
-    await user.click((await benchRow()).done)
+    await user.click(await line(1))
+    await user.click(await button('Undo Bench press set 1'))
 
     await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8, false)))
     expect((await stored()).restEndsAt).toBe(NOW + 40_000)
@@ -218,14 +233,14 @@ describe('sets', () => {
     await putActive([bench(set(135, 8), set(135, 8))])
     const user = await open()
     const first = await benchRow(1)
-    const second = await benchRow(2)
     expect(first.weight).toHaveValue('61')
+    expect(lines()).toEqual(['Set 2: 61 kg × 8'])
 
     await user.click(first.moreReps)
-    await user.click(first.done)
+    await user.click(await doneButton(1))
     await waitFor(async () => expect(await storedSet(0, 0)).toEqual(set(135, 9, true)))
 
-    await user.click(second.moreWeight)
+    await user.click((await benchRow(2)).moreWeight)
     await waitFor(async () => expect(await storedSet(0, 1)).toEqual(set(63.5, 8, false, 'kg')))
   })
 
@@ -233,7 +248,7 @@ describe('sets', () => {
     await putActive([bench(set(135, 8, true), set(145, 5))])
     const user = await open()
     await user.click(await button('Add set to Bench press'))
-    await row('Bench press set 3')
+    await line(3)
     await user.click(await button('Remove Bench press set 2'))
 
     await waitFor(async () => expect((await storedSets())[0]).toEqual([set(135, 8, true), set(145, 5)]))
@@ -242,6 +257,7 @@ describe('sets', () => {
   it('asks before removing a done set', async () => {
     await putActive([bench(set(135, 8, true), set(145, 5))])
     const user = await open()
+    await user.click(await line(1))
     await user.click(await button('Remove Bench press set 1'))
     expect(await screen.findByText('Remove Bench press set 1? It is done.')).toBeVisible()
     await user.click(await button('Keep set'))
@@ -256,18 +272,19 @@ describe('sets', () => {
   it('takes the question back when the set is no longer done', async () => {
     await putActive([bench(set(135, 8, true))])
     const user = await open()
+    await user.click(await line(1))
     await user.click(await button('Remove Bench press set 1'))
-    await user.click((await benchRow()).done)
+    await user.click(await button('Undo Bench press set 1'))
     expect(screen.queryByText(/It is done/)).not.toBeInTheDocument()
   })
 })
 
 describe('last time', () => {
   it.each<[string, Unit, SetEntry[], string]>([
-    ['equal weights', 'lb', [set(135, 8, true), set(135, 8, true), set(135, 7, true)], 'last: 135 × 8, 8, 7'],
-    ['different weights', 'lb', [set(135, 8, true), set(145, 5, true)], 'last: 135 × 8, 145 × 5'],
-    ['no weight', 'lb', [set(0, 12, true), set(0, 10, true)], 'last: 12, 10'],
-    ['another unit', 'kg', [set(135, 8, true), set(135, 7, true)], 'last: 61 × 8, 7'],
+    ['equal weights', 'lb', [set(135, 8, true), set(135, 8, true), set(135, 7, true)], 'Last time: 135 × 8, 8, 7'],
+    ['different weights', 'lb', [set(135, 8, true), set(145, 5, true)], 'Last time: 135 × 8, 145 × 5'],
+    ['no weight', 'lb', [set(0, 12, true), set(0, 10, true)], 'Last time: 12, 10'],
+    ['another unit', 'kg', [set(135, 8, true), set(135, 7, true)], 'Last time: 61 × 8, 7'],
   ])('shows %s', async (_, unit, sets, text) => {
     await saveSettings({ unit })
     await putFinished('older', NOW - 2000, [bench(set(95, 5, true))])
@@ -286,7 +303,7 @@ describe('last time', () => {
     ])
     await putActive([bench(set(135, 8))])
     await open()
-    expect(await screen.findByText('last (wide grip, paused): 135 × 8, 7, 6, 5')).toBeVisible()
+    expect(await screen.findByText('Last time (wide grip, paused): 135 × 8, 7, 6, 5')).toBeVisible()
   })
 
   it('shows each entry of a repeated exercise the sets it was filled in from, also after a removal', async () => {
@@ -298,14 +315,15 @@ describe('last time', () => {
     await saveRoutine({ id: 'push', name: 'Push day', items: [item, item] })
     await startWorkout('push')
     const user = await open()
-    expect(await screen.findByText('last (wide grip): 135 × 8')).toBeVisible()
-    expect(await screen.findByText('last (close grip): 95 × 12')).toBeVisible()
+    expect(await screen.findByText('Last time (wide grip): 135 × 8')).toBeVisible()
+    await user.click(await button('Next exercise: Bench press (2)'))
+    expect(await screen.findByText('Last time (close grip): 95 × 12')).toBeVisible()
 
-    await user.click(await button('Remove Bench press'))
-    await waitFor(() => expect(screen.queryByText(/wide grip/)).not.toBeInTheDocument())
+    await removeExercise('Bench press')
+    await waitFor(async () => expect(await storedActive()).toHaveLength(1))
     cleanup()
     await open()
-    expect(await screen.findByText('last (close grip): 95 × 12')).toBeVisible()
+    expect(await screen.findByText('Last time (close grip): 95 × 12')).toBeVisible()
     expect((await benchRow()).weight).toHaveValue('95')
   })
 
@@ -314,7 +332,7 @@ describe('last time', () => {
     await open()
     await benchRow()
     await settle()
-    expect(screen.queryByText(/last:/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/last time/i)).not.toBeInTheDocument()
   })
 })
 
@@ -322,7 +340,7 @@ describe('rest timer', () => {
   it('keeps its place across a remount and says when the rest is over', async () => {
     await putActive([bench(set(135, 8), set(135, 8))])
     const user = await open()
-    await user.click((await benchRow()).done)
+    await user.click(await doneButton())
     expect(await screen.findByText('1:30')).toBeVisible()
 
     cleanup()
@@ -334,7 +352,7 @@ describe('rest timer', () => {
     fireEvent(document, new Event('visibilitychange'))
     expect(await screen.findByText('Rest over')).toBeVisible()
 
-    await again.click((await benchRow(2)).done)
+    await again.click(await doneButton(2))
     expect(await screen.findByText('1:30')).toBeVisible()
   })
 
@@ -342,7 +360,7 @@ describe('rest timer', () => {
     await saveSettings({ restSeconds: 150 })
     await putActive([bench(set(135, 8))])
     const user = await open()
-    await user.click((await benchRow()).done)
+    await user.click(await doneButton())
     expect(await screen.findByText('2:30')).toBeVisible()
   })
 
@@ -414,11 +432,364 @@ describe('rest timer', () => {
   })
 })
 
+describe('one exercise at a time', () => {
+  const deadlift = (...sets: SetEntry[]): WorkoutExercise => ({ exerciseId: 'deadlift', sets })
+  const dip = (...sets: SetEntry[]): WorkoutExercise => ({ exerciseId: 'dip', sets })
+  const shown = (name: string) => screen.findByRole('heading', { level: 2, name })
+
+  it('shows only the current exercise, with the first set not done large and the others as lines', async () => {
+    await putActive([bench(set(135, 8, true), set(140, 7), set(145, 6)), deadlift(set(225, 5))])
+    await open()
+    expect(await row('Bench press set 2')).toBeVisible()
+    expect(lines()).toEqual(['Set 1, done: 135 lb × 8', 'Set 3: 145 lb × 6'])
+    expect(await button('Exercise 1 of 2, show all')).toHaveTextContent('1 of 2')
+    expect(screen.queryByRole('region', { name: 'Deadlift' })).not.toBeInTheDocument()
+  })
+
+  it('moves on after the last set to the next exercise with sets left, and wraps round to skipped ones', async () => {
+    await putActive([bench(set(135, 8)), deadlift(set(225, 5)), dip(set(0, 10, true)), { exerciseId: 'squat', sets: [set(185, 5)] }])
+    const user = await open()
+    await user.click(await button('Next exercise: Deadlift'))
+    const done = await doneButton(1, 'Deadlift')
+    await settle()
+    fireEvent.click(done)
+    expect(await shown('Squat')).toBeVisible()
+    await settle()
+    await settle()
+    fireEvent.click(done)
+    expect(await shown('Bench press')).toBeVisible()
+    await settle()
+    await settle()
+    fireEvent.click(done)
+    expect(await button('Finish')).toBeVisible()
+    expect(await shown('Bench press')).toBeVisible()
+  })
+
+  it('ignores every second tap of a double tap on the last Done', async () => {
+    await putActive([bench(set(135, 8)), deadlift(set(225, 5))])
+    await open()
+    const done = await doneButton()
+    fireEvent.click(done)
+    await shown('Deadlift')
+    fireEvent.click(done)
+    fireEvent.click(await button('Increase weight, Deadlift set 1'))
+    fireEvent.click(await button('Remove Deadlift set 1'))
+    await settle()
+    expect(await storedSets()).toEqual([[set(135, 8, true)], [set(225, 5)]])
+
+    await settle()
+    fireEvent.click(done)
+    await waitFor(async () => expect((await storedSet(1)).done).toBe(true))
+  })
+
+  it('ignores Done on a set that has only just come up after a slow save', async () => {
+    await putActive([bench(set(135, 8), set(145, 8))])
+    await open()
+    const done = await doneButton()
+    const clock = performance.now.bind(performance)
+    let later = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + later)
+    fireEvent.click(done)
+    later = 2000
+    await doneButton(2)
+    fireEvent.click(done)
+    await settle()
+    expect(await storedSets()).toEqual([[set(135, 8, true), set(145, 8)]])
+  })
+
+  it('stays when the last Done could not be saved', async () => {
+    await putActive([bench(set(135, 8)), deadlift(set(225, 5))])
+    await open()
+    const done = await doneButton()
+    failNextSave()
+    fireEvent.click(done)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
+    expect(await doneButton()).toBeVisible()
+    expect(await storedSet()).toEqual(set(135, 8))
+  })
+
+  it('opens a done set to correct it, and closes it again', async () => {
+    await putActive([bench(set(135, 8, true), set(135, 8))])
+    await open()
+    fireEvent.click((await benchRow(1)).moreReps)
+    await waitFor(async () => expect(await storedSet()).toEqual(set(135, 9, true)))
+    fireEvent.click(await button('Close set 1, Bench press'))
+    expect(await row('Bench press set 2')).toBeVisible()
+    // The button is now Done for set 2, which a double tap must not reach.
+    fireEvent.click(await doneButton(2))
+    await settle()
+    expect((await storedSet(0, 1)).done).toBe(false)
+  })
+
+  it('does a later set out of order, then goes back to the first one left', async () => {
+    await putActive([bench(set(135, 8), set(140, 8), set(145, 8))])
+    await open()
+    fireEvent.click(await line(3))
+    fireEvent.click(await doneButton(3))
+    expect(await row('Bench press set 1')).toBeVisible()
+    expect((await storedSets())[0].map((s) => s.done)).toEqual([false, false, true])
+  })
+
+  it('does not move when a set is undone', async () => {
+    await putActive([bench(set(135, 8, true)), deadlift(set(225, 5))])
+    const user = await open()
+    expect(await shown('Deadlift')).toBeVisible()
+    await user.click(await button('Previous exercise: Bench press'))
+    await user.click(await line(1))
+    await user.click(await button('Undo Bench press set 1'))
+    await doneButton()
+    await settle()
+    expect(await shown('Bench press')).toBeVisible()
+  })
+
+  it('offers the next exercise with sets left when the one shown has none', async () => {
+    await putActive([bench(set(135, 8, true)), dip(set(0, 10, true)), deadlift(set(225, 5))])
+    const user = await open()
+    await user.click((await openList()).getByRole('button', { name: /^Bench press/ }))
+    const next = await button('Next: Deadlift')
+    await settle()
+    await user.click(next)
+    expect(await shown('Deadlift')).toBeVisible()
+  })
+
+  it('lists the progress of each exercise, jumps to any and remembers it', async () => {
+    await putActive([bench(set(135, 8, true), set(135, 8)), deadlift(set(225, 5)), dip(set(0, 10, true))])
+    const user = await open()
+    const list = await openList()
+    const names = list.getAllByRole('button', { name: /done$/ }).map((b) => b.textContent)
+    expect(names).toEqual(['Bench press 1 of 2 sets done', 'Deadlift 0 of 1 set done', 'Dip 1 of 1 set done'])
+    expect(list.getByRole('button', { name: /^Bench press/ })).toHaveAttribute('aria-current', 'true')
+    await user.click(list.getByRole('button', { name: /^Dip/ }))
+    expect(await shown('Dip')).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await waitFor(async () => expect((await stored()).currentId).toBe('e2'))
+    cleanup()
+    await open()
+    expect(await shown('Dip')).toBeVisible()
+  })
+
+  it('adds an exercise from the list and stays there', async () => {
+    await putActive([bench(set(135, 8))])
+    const user = await open()
+    const list = await openList()
+    await user.click(list.getByRole('button', { name: 'Add exercise' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Add exercise' })).getByRole('button', { name: 'Dip' }))
+    expect(await list.findByRole('button', { name: 'Dip 0 of 3 sets done' })).toBeVisible()
+    await user.click(list.getByRole('button', { name: 'Close' }))
+    expect(await shown('Bench press')).toBeVisible()
+  })
+
+  it('goes on to the next exercise when the one shown is removed', async () => {
+    await putActive([bench(set(135, 8)), dip(set(0, 10)), deadlift(set(225, 5))])
+    const user = await open()
+    await user.click(await button('Next exercise: Dip'))
+    await shown('Dip')
+    await removeExercise('Dip')
+    expect(await shown('Deadlift')).toBeVisible()
+  })
+
+  it('moves one exercise on a double tap on Next, and saves what was typed', async () => {
+    await putActive([bench(set(135, 8)), dip(set(0, 10)), deadlift(set(225, 5))])
+    await open()
+    typeWithoutLeaving((await benchRow()).weight, '150')
+    const place = { clientX: 300, clientY: 500 }
+    fireEvent.click(await button(/^Next exercise/), place)
+    await shown('Dip')
+    fireEvent.click(await button(/^Next exercise/), place)
+    await settle()
+    expect(await shown('Dip')).toBeVisible()
+    expect((await storedSet()).weight).toBe(150)
+  })
+
+  it('hides the tab bar, and Back keeps the workout and its rest timer', async () => {
+    await putActive([bench(set(135, 8))], { restEndsAt: NOW + 60_000 })
+    const user = await open()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Back' }))
+    expect(await screen.findByRole('link', { name: 'Resume workout' })).toBeVisible()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Rest timer' })).toBeVisible()
+  })
+
+  it('shows how long the workout has been going, up to 6 hours', async () => {
+    await putActive([bench(set(135, 8))])
+    vi.setSystemTime(NOW + 14 * 60_000)
+    await open()
+    expect(screen.getByText('14 min')).toBeVisible()
+    vi.setSystemTime(NOW + 361 * 60_000)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(screen.queryByText(/\d (min|h)/)).not.toBeInTheDocument()
+  })
+})
+
+describe('advice', () => {
+  const DAY = 86_400_000
+  const lastTime = (...sets: SetEntry[]) => putFinished('old', NOW - 3 * DAY, [bench(...sets)])
+
+  it('applies a heavier weight on request, only to sets not done and not to warmups', async () => {
+    await lastTime(set(60, 12, true), set(120, 12, true), set(120, 13, true), set(120, 12, true))
+    await putActive([bench(set(60, 12), set(120, 12, true), set(120, 13), set(120, 12))])
+    await open()
+    expect(await screen.findByText('Try 125')).toBeVisible()
+    expect(screen.getByText('You hit 12+ on every set')).toBeVisible()
+    fireEvent.click(await button('Use 125'))
+    expect(await screen.findByText('Using 125')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Use 125' })).not.toBeInTheDocument()
+    expect(await storedSets()).toEqual([[set(60, 12), set(120, 12, true), set(125, 12), set(125, 12)]])
+  })
+
+  it('shows the new numbers at once, also after typing others', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12), set(120, 12))])
+    await open()
+    const { weight } = await benchRow()
+    typeWithoutLeaving(weight, '130')
+    fireEvent.click(await button('Use 125'))
+    await screen.findByText('Using 125')
+    expect((await benchRow()).weight).toHaveValue('125')
+    await settle()
+    expect(await storedSets()).toEqual([[set(125, 12), set(125, 12)]])
+  })
+
+  it('logs the prefilled numbers when ignored', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12))])
+    await open()
+    await screen.findByText('Try 125')
+    fireEvent.click(await doneButton())
+    await waitFor(async () => expect(await storedSet()).toEqual(set(120, 12, true)))
+  })
+
+  it('asks for the same again when the target was missed, with the target of the routine', async () => {
+    await lastTime(set(120, 12, true), set(120, 10, true))
+    await putActive([{ ...bench(set(120, 12)), targetReps: 12 }])
+    await open()
+    expect(await screen.findByText('Aim for 12 on every set')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Use/ })).not.toBeInTheDocument()
+  })
+
+  it('suggests reps without weight, and seconds for a timed exercise', async () => {
+    const hold = (seconds: number, done = false): SetEntry => ({ ...set(0, 0, done), seconds })
+    await putFinished('old', NOW - DAY, [
+      { exerciseId: 'dip', sets: [set(0, 10, true)] },
+      { exerciseId: 'plank', sets: [hold(60, true), hold(60, true)] },
+    ])
+    await putActive([
+      { exerciseId: 'dip', sets: [set(0, 10)] },
+      { exerciseId: 'plank', sets: [hold(60), hold(60)] },
+    ])
+    const user = await open()
+    await user.click(await button('Use 12 reps'))
+    await waitFor(async () => expect(await storedSet()).toEqual(set(0, 12)))
+    await user.click(await button('Next exercise: Plank'))
+    await user.click(await button('Use 1:05'))
+    await waitFor(async () => expect((await stored()).exercises[1].sets.map((s) => s.seconds)).toEqual([65, 65]))
+  })
+})
+
+describe('new best', () => {
+  it('is announced for a set that beats the best, until it is undone', async () => {
+    await putFinished('old', NOW - 1000, [bench(set(120, 12, true))])
+    await putActive([bench(set(125, 12), set(125, 12))])
+    await open()
+    fireEvent.click(await doneButton())
+    expect(await screen.findByText('New best: 125 lb × 12')).toHaveAttribute('role', 'status')
+    fireEvent.click(await line(1))
+    fireEvent.click(await button('Undo Bench press set 1'))
+    await waitFor(() => expect(screen.queryByText(/New best/)).not.toBeInTheDocument())
+  })
+
+  it('names the exercise once the screen has moved on', async () => {
+    await putFinished('old', NOW - 1000, [bench(set(120, 12, true))])
+    await putActive([bench(set(125, 12)), { exerciseId: 'dip', sets: [set(0, 8)] }])
+    await open()
+    fireEvent.click(await doneButton())
+    expect(await screen.findByText('New best: 125 lb × 12 · Bench press')).toBeVisible()
+    await settle()
+  })
+
+  it.each([
+    ['an exercise never done before', []],
+    ['a set as good as the best', [set(125, 12, true)]],
+  ])('is not claimed for %s', async (_, sets) => {
+    if (sets.length > 0) await putFinished('old', NOW - 1000, [bench(...sets)])
+    await putActive([bench(set(125, 12), set(125, 12))])
+    await open()
+    fireEvent.click(await doneButton())
+    await doneButton(2)
+    expect(screen.queryByText(/New best/)).not.toBeInTheDocument()
+  })
+})
+
+describe('keeping the screen on', () => {
+  function stubWakeLock(request: () => Promise<unknown>) {
+    const spy = vi.fn(request)
+    Object.defineProperty(navigator, 'wakeLock', { value: { request: spy }, configurable: true })
+    return spy
+  }
+  afterEach(() => delete (navigator as { wakeLock?: unknown }).wakeLock)
+
+  it('asks while logging and after a return to the app, and stops on leaving', async () => {
+    const release = vi.fn(async () => {})
+    const locks: { released: boolean; release: () => Promise<void> }[] = []
+    const request = stubWakeLock(async () => {
+      locks.push({ released: false, release })
+      return locks.at(-1)
+    })
+    await putActive([bench(set(135, 8))])
+    const user = await open()
+    expect(request).toHaveBeenCalledExactlyOnceWith('screen')
+
+    locks[0].released = true
+    fireEvent(document, new Event('visibilitychange'))
+    expect(request).toHaveBeenCalledTimes(2)
+    await settle()
+    await user.click(screen.getByRole('link', { name: 'Back' }))
+    await screen.findByRole('link', { name: 'Resume workout' })
+    expect(release).toHaveBeenCalledTimes(1)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases a lock that is granted only after leaving', async () => {
+    const release = vi.fn(async () => {})
+    let grant = (_lock: unknown) => {}
+    stubWakeLock(() => new Promise((done) => (grant = done)))
+    await putActive([bench(set(135, 8))])
+    await open()
+    cleanup()
+    grant({ released: false, release })
+    await waitFor(() => expect(release).toHaveBeenCalled())
+  })
+
+  it('does not ask when it is turned off', async () => {
+    const request = stubWakeLock(async () => {})
+    await saveSettings({ keepAwake: false })
+    await putActive([bench(set(135, 8))])
+    await open()
+    await benchRow()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('is silent when refused', async () => {
+    const log = vi.spyOn(console, 'error')
+    stubWakeLock(async () => Promise.reject(new Error('refused')))
+    await putActive([bench(set(135, 8))])
+    await open()
+    expect(await benchRow()).toBeTruthy()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(log).not.toHaveBeenCalled()
+  })
+})
+
 describe('finishing', () => {
+  const inList = async (name: string) => (await openList()).getByRole('button', { name })
+
   it('offers to discard or keep going when no set is done', async () => {
     await putActive([bench(set(135, 8))])
     const user = await open()
-    await user.click(await button('Finish'))
+    await user.click(await inList('Finish'))
     await user.click(await button('Keep going'))
     expect((await stored()).status).toBe('active')
 
@@ -431,7 +802,7 @@ describe('finishing', () => {
   it('asks before dropping sets that are not done', async () => {
     await putActive([bench(set(135, 8, true), set(135, 8), set(135, 8))])
     const user = await open()
-    await user.click(await button('Finish'))
+    await user.click(await inList('Finish'))
     expect(await screen.findByText('2 sets are not done and will be dropped.')).toBeVisible()
     expect((await stored()).status).toBe('active')
 
@@ -440,23 +811,47 @@ describe('finishing', () => {
     expect((await storedSets())[0]).toEqual([set(135, 8, true)])
   })
 
-  it('finishes at once when Finish follows the last Done immediately', async () => {
+  it('takes the place of Done after the last set, but not for the second tap of a double tap', async () => {
     await putActive([bench(set(135, 8))])
     await open()
-    const finish = await button('Finish')
-    fireEvent.click((await benchRow()).done)
-    fireEvent.click(finish)
+    fireEvent.click(await doneButton())
+    fireEvent.click(await button('Finish'))
+    await settle()
+    expect((await stored()).status).toBe('active')
+    expect(window.location.hash).toBe('#/workout/active')
 
+    fireEvent.click(await button('Finish'))
     await waitFor(() => expect(window.location.hash).toBe('#/history'))
     expect((await stored()).status).toBe('finished')
     expect(await screen.findByRole('heading', { name: 'History' })).toBeVisible()
     expect(screen.queryByRole('region', { name: 'Rest timer' })).not.toBeInTheDocument()
   })
 
+  it('does not answer the question that comes up under a double tap', async () => {
+    await putActive([bench(set(135, 8, true), set(135, 8))])
+    await open()
+    const place = { clientX: 200, clientY: 500 }
+    fireEvent.click(await inList('Finish'), place)
+    fireEvent.click(await button('Finish workout'), place)
+    await settle()
+    expect((await stored()).status).toBe('active')
+  })
+
+  it('finishes at once from the list right after the last Done', async () => {
+    await putActive([bench(set(135, 8))])
+    await open()
+    const all = await button(/show all$/)
+    fireEvent.click(await doneButton())
+    fireEvent.click(all)
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/history'))
+    expect((await stored()).status).toBe('finished')
+  })
+
   it('discards at any time after confirmation', async () => {
     await putActive([bench(set(135, 8, true))])
     const user = await open()
-    await user.click(await button('Discard workout'))
+    await user.click(await inList('Discard workout'))
     await user.click(await button('Keep going'))
     expect(await db.workouts.count()).toBe(1)
 
@@ -473,17 +868,19 @@ describe('exercises', () => {
     await user.click(await button('Add exercise'))
     await user.click(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Bench press' }))
 
-    expect(await row('Bench press set 3')).toBeVisible()
+    expect(await row('Bench press set 1')).toBeVisible()
+    expect(lines()).toHaveLength(2)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('asks before removing an exercise only if it has done sets', async () => {
     await putActive([bench(set(135, 8, true)), bench(set(95, 8))])
     const user = await open()
-    await user.click(await button('Remove Bench press (2)'))
+    const list = await openList()
+    await user.click(list.getByRole('button', { name: 'Remove Bench press (2)' }))
     await waitFor(async () => expect((await stored()).exercises).toHaveLength(1))
 
-    await user.click(await button('Remove Bench press'))
+    await user.click(list.getByRole('button', { name: 'Remove Bench press' }))
     expect(await screen.findByText('Remove Bench press and its 1 done set?')).toBeVisible()
     expect((await stored()).exercises).toHaveLength(1)
     await user.click(await button('Yes, remove'))
@@ -491,12 +888,15 @@ describe('exercises', () => {
   })
 
   it('names every button uniquely', async () => {
-    await putActive([bench(set(135, 8), set(135, 8)), bench(set(95, 8))], { restEndsAt: NOW + 60_000 })
+    await putActive([bench(set(135, 8, true), set(135, 8)), bench(set(95, 8))], { restEndsAt: NOW + 60_000 })
     await open()
-    await row('Bench press (2) set 1')
+    await row('Bench press set 2')
     await button('Skip rest')
-    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
-    expect(new Set(names).size).toBe(names.length)
+    const names = (buttons: HTMLElement[]) => buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    const onPage = names(screen.getAllByRole('button'))
+    expect(new Set(onPage).size).toBe(onPage.length)
+    const inList = names((await openList()).getAllByRole('button'))
+    expect(new Set(inList).size).toBe(inList.length)
   })
 })
 
@@ -511,7 +911,8 @@ describe('swapping', () => {
     await user.click(await button('Swap Bench press'))
     await user.click(await pick('Dip'))
 
-    expect(await row('Dip set 2')).toBeVisible()
+    expect(await row('Dip set 1')).toBeVisible()
+    expect(lines()).toHaveLength(1)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Bench press' })).not.toBeInTheDocument()
     expect(await exerciseIds()).toEqual(['dip', 'deadlift'])
@@ -520,7 +921,8 @@ describe('swapping', () => {
   it('first saves what was typed and marked done just before', async () => {
     await putActive([bench(set(135, 8), set(135, 8))])
     await open()
-    const { weight, done } = await benchRow()
+    const { weight } = await benchRow()
+    const done = await doneButton()
     const swap = await button('Swap Bench press')
     fireEvent.click(done)
     typeWithoutLeaving(weight, '150')
@@ -558,12 +960,13 @@ describe('swapping', () => {
     fireEvent.click(dip, place)
     // False means prevented, so that a field there is not focused.
     expect(fireEvent.mouseDown(await screen.findByRole('textbox', { name: 'Weight, Dip set 1' }), place)).toBe(false)
-    fireEvent.click(await button('Done, Dip set 1'), { clientX: 205, clientY: 302 })
+    fireEvent.click(await doneButton(1, 'Dip'), { clientX: 205, clientY: 302 })
     await settle()
     expect(await exerciseIds()).toEqual(['dip'])
     expect((await storedSet()).done).toBe(false)
 
-    fireEvent.click(await button('Done, Dip set 1'), place)
+    await settle()
+    fireEvent.click(await doneButton(1, 'Dip'), place)
     await waitFor(async () => expect((await storedSet()).done).toBe(true))
   })
 
@@ -616,7 +1019,7 @@ describe('double taps around the picker', () => {
       fireEvent.change(picker.getByRole('searchbox'), { target: { value: 'Sled push' } })
       fireEvent.click(picker.getByRole('button', { name: 'New exercise' }))
     }
-    const { done } = await benchRow()
+    const done = await doneButton()
     fireEvent.click(picker.getByRole('button', { name }), place)
     fireEvent.click(done, place)
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -635,7 +1038,7 @@ describe('timed exercises', () => {
       time: group.getByRole('textbox', { name: `Time, ${label} set 1` }),
       more: group.getByRole('button', { name: /increase time/i }),
       less: group.getByRole('button', { name: /decrease time/i }),
-      done: group.getByRole('button', { name: /^done/i }),
+      done: await doneButton(1, label),
     }
   }
 
@@ -646,7 +1049,7 @@ describe('timed exercises', () => {
     expect((await plankRow()).time).toHaveValue('1:30')
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /weight|reps/i })).not.toBeInTheDocument()
-    expect(await screen.findByText('last: 1:00, 1:00, 0:45')).toBeVisible()
+    expect(await screen.findByText('Last time: 1:00, 1:00, 0:45')).toBeVisible()
   })
 
   it('move in steps of 5 seconds, save and start the rest', async () => {
@@ -821,7 +1224,7 @@ describe('taps that come faster than the screen updates', () => {
   it('removes one exercise on a double tap', async () => {
     await putActive([bench(set(135, 8)), { exerciseId: 'deadlift', sets: [set(225, 5, true)] }])
     await open()
-    const remove = await button('Remove Bench press')
+    const remove = (await openList()).getByRole('button', { name: 'Remove Bench press' })
     fireEvent.click(remove)
     fireEvent.click(remove)
     await settle()
@@ -839,13 +1242,13 @@ describe('taps that come faster than the screen updates', () => {
   })
 
   it('ignores a second tap that lands on the set that moved up', async () => {
-    await putActive([bench(set(135, 8), set(145, 5, true))])
+    await putActive([bench(set(135, 8), set(145, 5))])
     await open()
     fireEvent.click(await button('Remove Bench press set 1'))
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Bench press set 2' })).not.toBeInTheDocument())
+    await waitFor(() => expect(lines()).toEqual([]))
     fireEvent.click(await button('Remove Bench press set 1'))
     await settle()
-    expect(await storedSets()).toEqual([[set(145, 5, true)]])
+    expect(await storedSets()).toEqual([[set(145, 5)]])
   })
 
   it('goes on removing sets while × is tapped steadily', async () => {
@@ -863,19 +1266,22 @@ describe('taps that come faster than the screen updates', () => {
     await waitFor(async () => expect(await storedSets()).toEqual([[set(120, 8), set(130, 8)]]))
   })
 
-  it('marks the tapped set done right after an exercise above it is removed', async () => {
+  it('marks the set shown done right after an exercise above it is removed', async () => {
     await putActive([
       bench(set(135, 8)),
       { exerciseId: 'deadlift', sets: [set(225, 5)] },
       { exerciseId: 'dip', sets: [set(0, 10)] },
     ])
-    await open()
-    const remove = await button('Remove Bench press')
-    const done = await button('Done, Deadlift set 1')
-    fireEvent.click(remove)
+    const user = await open()
+    await user.click(await button('Next exercise: Deadlift'))
+    const done = await doneButton(1, 'Deadlift')
+    await settle()
+    await removeExercise('Bench press')
     fireEvent.click(done)
     await settle()
     expect(await storedSets()).toEqual([[set(225, 5, true)], [set(0, 10)]])
+    // The screen has just moved on and ignores taps; not into the next test.
+    await settle()
   })
 
   it('does not carry a removed set\'s number over to the next set', async () => {
@@ -883,7 +1289,7 @@ describe('taps that come faster than the screen updates', () => {
     await open()
     typeWithoutLeaving((await benchRow(1)).weight, '150')
     fireEvent.click(await button('Remove Bench press set 1'))
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Bench press set 2' })).not.toBeInTheDocument())
+    await waitFor(() => expect(lines()).toEqual([]))
     const { weight, moreWeight } = await benchRow(1)
     expect(weight).toHaveValue('200')
     fireEvent.click(moreWeight)
@@ -895,8 +1301,8 @@ describe('taps that come faster than the screen updates', () => {
     await putActive([bench(set(100, 8)), bench(set(200, 8))])
     await open()
     typeWithoutLeaving((await benchRow(1)).weight, '150')
-    fireEvent.click(await button('Remove Bench press'))
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Bench press (2)' })).not.toBeInTheDocument())
+    await removeExercise('Bench press')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Weight/ })).toHaveValue('200'))
     const { weight, moreWeight } = await benchRow(1)
     expect(weight).toHaveValue('200')
     fireEvent.click(moreWeight)
@@ -904,29 +1310,34 @@ describe('taps that come faster than the screen updates', () => {
     expect(await storedSets()).toEqual([[set(205, 8)]])
   })
 
-  it('keeps a set done on a double tap and undoes it on a later tap', async () => {
-    await putActive([bench(set(135, 8))])
+  it('keeps a set done on a double tap and undoes it when asked', async () => {
+    await putActive([bench(set(135, 8), set(145, 8))])
     await open()
-    const { done } = await benchRow()
+    const done = await doneButton()
     fireEvent.click(done)
     fireEvent.click(done)
-    expect(done).toHaveAttribute('aria-pressed', 'true')
+    await doneButton(2)
+    fireEvent.click(done)
     await settle()
-    expect(done).toHaveAttribute('aria-pressed', 'true')
-    expect(await storedSet()).toEqual(set(135, 8, true))
+    expect(await storedSets()).toEqual([[set(135, 8, true), set(145, 8)]])
 
-    fireEvent.click(done)
-    expect(done).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(await line(1))
+    fireEvent.click(await button('Undo Bench press set 1'))
     await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8)))
-    // The wait is only for undoing: marking it done again counts at once.
+    await doneButton()
+    await settle()
     fireEvent.click(done)
     await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8, true)))
   })
 
-  it('counts quick Done taps on different sets', async () => {
+  it('marks one set after another when Done is tapped steadily', async () => {
     await putActive([bench(set(135, 8), set(135, 8), set(135, 8))])
     await open()
-    for (const n of [1, 2, 3]) fireEvent.click((await benchRow(n)).done)
+    for (const n of [1, 2, 3]) {
+      const done = await doneButton(n)
+      await settle()
+      fireEvent.click(done)
+    }
     await waitFor(async () => expect((await storedSets())[0].every((s) => s.done)).toBe(true))
   })
 })
@@ -935,7 +1346,8 @@ describe('failed saves', () => {
   it('does not mark a set done when its typed weight was not saved', async () => {
     await putActive([bench(set(135, 8))])
     await open()
-    const { weight, done } = await benchRow()
+    const { weight } = await benchRow()
+    const done = await doneButton()
     typeWithoutLeaving(weight, '150')
     failNextSave()
     fireEvent.click(done)
@@ -945,34 +1357,38 @@ describe('failed saves', () => {
     expect(await storedSet()).toEqual(set(135, 8))
     expect(await stored()).not.toHaveProperty('restEndsAt')
     expect(weight).toHaveValue('135')
-    expect(done).toHaveAttribute('aria-pressed', 'false')
+    expect(await doneButton()).toBe(done)
 
     // Having seen the message and the old number, the user can still go on.
     fireEvent.click(done)
     await waitFor(async () => expect(await storedSet()).toEqual(set(135, 8, true)))
   })
 
-  it.each([
-    ['Finish', [set(135, 8, true)]],
-    ['Finish workout', [set(135, 8, true), set(135, 8)]],
-  ])('does not go ahead with %s when a typed weight was not saved', async (name, sets) => {
-    await putActive([bench(...sets)])
+  it('does not open the list, and so Finish, when a typed weight was not saved', async () => {
+    await putActive([bench(set(135, 8, true), set(135, 8))])
     await open()
-    if (name === 'Finish workout') {
-      fireEvent.click(await button('Finish'))
-      await button(name)
-    }
     typeWithoutLeaving((await benchRow()).weight, '150')
     failNextSave()
-    fireEvent.click(await button(name))
+    fireEvent.click(await button(/show all$/))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved')
     await settle()
-    expect((await stored()).status).toBe('active')
-    expect(window.location.hash).toBe('#/workout/active')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    fireEvent.click(await button(name))
+    fireEvent.click((await openList()).getByRole('button', { name: 'Finish' }))
+    fireEvent.click(await button('Finish workout'))
     await waitFor(() => expect(window.location.hash).toBe('#/history'))
+  })
+
+  it('shows a failure in the list, which covers the page', async () => {
+    await putActive([bench(set(135, 8)), bench(set(95, 8))])
+    await open()
+    const list = await openList()
+    failNextSave()
+    fireEvent.click(list.getByRole('button', { name: 'Remove Bench press (2)' }))
+    expect(await list.findByRole('alert')).toHaveTextContent('could not be saved')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect((await stored()).exercises).toHaveLength(2)
   })
 
   it('keeps the message until the same change is saved', async () => {
@@ -1020,14 +1436,16 @@ describe('failed saves', () => {
 
 describe('allSaved', () => {
   const pickDip = async () =>
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Dip' }))
+    fireEvent.click(
+      await within(await screen.findByRole('dialog', { name: /^(Add exercise|Swap)/ })).findByRole('button', { name: 'Dip' }),
+    )
 
   it.each<[string, () => Promise<unknown>]>([
     ['adding a set', async () => fireEvent.click(await button('Add set to Bench press'))],
     ['removing a set', async () => fireEvent.click(await button('Remove Bench press set 1'))],
-    ['removing an exercise', async () => fireEvent.click(await button('Remove Bench press'))],
+    ['removing an exercise', () => removeExercise('Bench press')],
     ['adding an exercise', async () => {
-      fireEvent.click(await button('Add exercise'))
+      fireEvent.click((await openList()).getByRole('button', { name: 'Add exercise' }))
       await pickDip()
     }],
     ['swapping an exercise', async () => {

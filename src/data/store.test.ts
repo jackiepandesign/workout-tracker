@@ -4,6 +4,7 @@ import { MUSCLE_GROUPS, STARTER_EXERCISES } from './starterExercises'
 import {
   addExercise,
   addSet,
+  completeSet,
   createExercise,
   deleteRoutine,
   deleteWorkout,
@@ -21,6 +22,7 @@ import {
   startWorkout,
   swapExercise,
   updateSet,
+  updateSetsLeft,
 } from './store'
 
 beforeEach(async () => {
@@ -546,6 +548,19 @@ describe('rep targets and the routine', () => {
   })
 })
 
+it('changes several sets at once, but none that is done', async () => {
+  const id = await startWorkout()
+  await addExercise(id, 'bench-press')
+  const [first, second, third] = (await workout(id)).exercises[0].sets
+  await updateSet(id, first.id, { done: true })
+  await updateSetsLeft(id, [first.id, second.id], { weight: 125, reps: 12 })
+  expect((await workout(id)).exercises[0].sets).toEqual([
+    { ...first, done: true },
+    { ...second, weight: 125, reps: 12 },
+    third,
+  ])
+})
+
 describe('the current exercise', () => {
   /** A workout with bench press and dips, the first of them current. */
   async function start() {
@@ -582,6 +597,25 @@ describe('the current exercise', () => {
     await swapExercise(id, await exerciseId(id, 0), 'pull-up')
     const added = (await workout(id)).exercises.find((e) => e.exerciseId === 'pull-up')!
     expect(await current(id)).toBe(added.id)
+  })
+
+  it('moves on with the last set done, also when none was stored, and a repeat changes nothing', async () => {
+    const id = await startWorkout()
+    await addExercise(id, 'bench-press')
+    await addExercise(id, 'dip')
+    const [bench, dip] = (await workout(id)).exercises
+    const expected = [bench.id, bench.id, dip.id]
+    for (const [i, set] of bench.sets.entries()) {
+      await completeSet(id, set.id, 1000 + i)
+      expect(await workout(id)).toMatchObject({ currentId: expected[i], restEndsAt: 1000 + i })
+    }
+    await setCurrent(id, bench.id)
+    await completeSet(id, bench.sets[2].id, 9000)
+    expect(await workout(id)).toMatchObject({ currentId: bench.id, restEndsAt: 1002 })
+
+    for (const set of dip.sets) await completeSet(id, set.id, 1)
+    expect(await current(id)).toBe(dip.id)
+    expect((await workout(id)).exercises.flatMap((e) => e.sets).every((s) => s.done)).toBe(true)
   })
 
   it('stays when another exercise is swapped', async () => {

@@ -45,6 +45,8 @@ export default function Stepper({
     return typed
   }
 
+  const text = draft ?? (time ? clockLabel(current) : String(current))
+
   const entered = () => typedNumber() ?? current
 
   function commit(next: number) {
@@ -83,7 +85,7 @@ export default function Stepper({
       </button>
       <span className="stepper-field">
         <input
-          className="input num"
+          className={text.length > 5 ? 'input num input-long' : 'input num'}
           type="text"
           // The numeric keypad has no separator for minutes and seconds; the decimal one has.
           inputMode={whole ? 'numeric' : 'decimal'}
@@ -91,7 +93,7 @@ export default function Stepper({
           autoComplete="off"
           maxLength={6}
           aria-label={label[0].toUpperCase() + label.slice(1)}
-          value={draft ?? (time ? clockLabel(current) : String(current))}
+          value={text}
           onChange={(e) => setDraft(e.target.value)}
           // Typing replaces the number instead of adding digits to it, except on return to a half-typed one.
           onFocus={(e) => {

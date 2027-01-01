@@ -7,6 +7,7 @@ import { backupFileName, exportBackup, importBackup, parseBackup } from '../data
 import { readSettings, saveSettings } from '../data/store'
 import { clockLabel, plural } from '../domain/labels'
 import type { Settings, Unit } from '../types'
+import { canKeepAwake } from '../useWakeLock'
 
 const UNITS: { unit: Unit; label: string }[] = [
   { unit: 'lb', label: 'Pounds (lb)' },
@@ -58,6 +59,7 @@ function Preferences({ settings }: { settings: Settings }) {
 
   const [unit, setUnit] = useSaved(settings.unit, (unit) => save({ unit }))
   const [rest, setRest] = useSaved(settings.restSeconds, (restSeconds) => save({ restSeconds }))
+  const [keepAwake, setKeepAwake] = useSaved(settings.keepAwake !== false, (keepAwake) => save({ keepAwake }))
   const changeRest = (by: number) => setRest(Math.min(MAX_REST, Math.max(MIN_REST, rest + by)))
 
   return (
@@ -107,6 +109,29 @@ function Preferences({ settings }: { settings: Settings }) {
           >
             +
           </button>
+        </div>
+      </section>
+      <section className="group" aria-labelledby="screen-title">
+        <h2 id="screen-title" className="section-title">
+          Screen
+        </h2>
+        <div>
+          <label className="check">
+            <input
+              type="checkbox"
+              aria-describedby={canKeepAwake() ? undefined : 'awake-hint'}
+              disabled={!canKeepAwake()}
+              checked={keepAwake && canKeepAwake()}
+              onChange={(e) => setKeepAwake(e.target.checked)}
+            />
+            Keep screen on while logging
+          </label>
+          {!canKeepAwake() && (
+            <p id="awake-hint" className="muted">
+              This phone or browser does not let an app keep the screen on. You can set a longer time before it locks in
+              the phone's own settings.
+            </p>
+          )}
         </div>
       </section>
     </>

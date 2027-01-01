@@ -1,5 +1,14 @@
 import type { Routine, SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout } from '../types'
-import { cleanNote, countSets, finishWorkout, isTimed, joinNotes, nameKey, prefillSets } from '../domain/workout'
+import {
+  cleanNote,
+  countSets,
+  finishWorkout,
+  isTimed,
+  nameKey,
+  nextWithSetsLeft,
+  prefillSets,
+  setsOfEntry,
+} from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
 
@@ -33,28 +42,17 @@ export function saveSettings(patch: Partial<Settings>): Promise<void> {
   })
 }
 
-/**
- * The exercise's sets and different notes in the latest finished workout that has it: of one of its entries there,
- * counted from 0, or of all when none is given or there are not that many.
- */
-export async function lastTime(
-  exerciseId: string,
-  entry?: number,
-): Promise<{ sets: SetEntry[]; notes: string } | undefined> {
+/** The exercise's sets in the latest finished workout that has it: of one of its entries there, or of all. */
+export async function previousSets(exerciseId: string, entry?: number): Promise<SetEntry[] | undefined> {
   const last = await db.workouts
     .orderBy('startedAt')
     .reverse()
     .filter((w) => w.status === 'finished' && w.exercises.some((e) => e.exerciseId === exerciseId))
     .first()
-  if (!last) return undefined
-  const all = last.exercises.filter((e) => e.exerciseId === exerciseId)
-  const exercises = entry !== undefined && all[entry] ? [all[entry]] : all
-  return { sets: exercises.flatMap((e) => e.sets), notes: joinNotes(exercises) }
+  return last && setsOfEntry(last, exerciseId, entry).sets
 }
 
-export async function previousSets(exerciseId: string, entry?: number): Promise<SetEntry[] | undefined> {
-  return (await lastTime(exerciseId, entry))?.sets
-}
+export const finishedWorkouts = (): Promise<StoredWorkout[]> => db.workouts.where('status').equals('finished').toArray()
 
 /** There is at most one. */
 export function activeWorkout(): Promise<StoredWorkout | undefined> {
@@ -170,6 +168,31 @@ export function updateSet(workoutId: string, setId: string, patch: Partial<SetEn
   return editActive(workoutId, (w) => {
     const set = w.exercises.flatMap((e) => e.sets).find((s) => s.id === setId)
     if (set) Object.assign(set, patch)
+  })
+}
+
+/** Changes those of the sets that are not done. */
+export function updateSetsLeft(workoutId: string, setIds: string[], patch: Partial<SetEntry>): Promise<void> {
+  return editActive(workoutId, (w) => {
+    for (const set of w.exercises.flatMap((e) => e.sets)) {
+      if (!set.done && setIds.includes(set.id)) Object.assign(set, patch)
+    }
+  })
+}
+
+/**
+ * Marks a set done, starts the rest and, when it was the exercise's last one, moves on to the next exercise with
+ * sets left. All in one step, so that the screen changes once. A set that is already done changes nothing.
+ */
+export function completeSet(workoutId: string, setId: string, restEndsAt: number): Promise<void> {
+  return editActive(workoutId, (w) => {
+    const exercise = w.exercises.find((e) => e.sets.some((s) => s.id === setId))
+    const set = exercise?.sets.find((s) => s.id === setId)
+    if (!exercise || !set || set.done) return
+    set.done = true
+    w.restEndsAt = restEndsAt
+    const isOver = countSets([exercise]).notDone === 0
+    w.currentId = ((isOver && nextWithSetsLeft(w.exercises, exercise.id)) || exercise).id
   })
 }
 

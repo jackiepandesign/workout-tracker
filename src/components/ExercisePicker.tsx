@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { db } from '../data/db'
 import { MUSCLE_GROUPS } from '../data/starterExercises'
 import { createExercise } from '../data/store'
 import type { Exercise } from '../types'
 import { useHoldUpdate } from '../updates'
 import { ignoreDoubleTap } from './doubleTap'
+import Sheet from './Sheet'
 
 function byMuscle(exercises: Exercise[]): [muscle: string, exercises: Exercise[]][] {
   const sorted = [...exercises].sort((a, b) => a.name.localeCompare(b.name))
@@ -168,13 +169,7 @@ export default function ExercisePicker({
   onPick: (exerciseId: string) => void
   onClose: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const picked = useRef(false)
-
-  useEffect(() => {
-    // StrictMode runs effects twice, and showModal throws on an open non-modal dialog.
-    if (!dialog.current!.open) dialog.current!.showModal()
-  }, [])
 
   function pickOnce(exerciseId: string) {
     if (picked.current) return
@@ -183,25 +178,8 @@ export default function ExercisePicker({
   }
 
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="picker-title" onClose={onClose}>
-      <div className="sheet-header">
-        <h2 id="picker-title" className="sheet-title">
-          {title}
-        </h2>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={(event) => {
-            ignoreDoubleTap(event)
-            onClose()
-          }}
-        >
-          Close
-        </button>
-      </div>
-      <div className="sheet-body">
-        <ExerciseBrowser onPick={pickOnce} />
-      </div>
-    </dialog>
+    <Sheet title={title} onClose={onClose}>
+      <ExerciseBrowser onPick={pickOnce} />
+    </Sheet>
   )
 }

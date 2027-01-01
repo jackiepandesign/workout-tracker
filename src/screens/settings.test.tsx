@@ -39,6 +39,28 @@ describe('preferences', () => {
     await vi.waitFor(async () => expect((await settings()).unit).toBe('kg'))
   })
 
+  it('keeps the screen on while logging unless turned off', async () => {
+    Object.defineProperty(navigator, 'wakeLock', { value: {}, configurable: true })
+    try {
+      const user = await open()
+      const box = screen.getByRole('checkbox', { name: 'Keep screen on while logging' })
+      expect(box).toBeChecked()
+      await user.click(box)
+      expect(box).not.toBeChecked()
+      await vi.waitFor(async () => expect((await settings()).keepAwake).toBe(false))
+    } finally {
+      delete (navigator as { wakeLock?: unknown }).wakeLock
+    }
+  })
+
+  it('explains when the phone cannot keep the screen on', async () => {
+    await open()
+    const box = screen.getByRole('checkbox', { name: 'Keep screen on while logging' })
+    expect(box).toBeDisabled()
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(/does not let an app keep the screen on/)
+  })
+
   it('steps the rest by 15 seconds', async () => {
     const user = await open()
     expect(screen.getByText('1:30')).toBeVisible()

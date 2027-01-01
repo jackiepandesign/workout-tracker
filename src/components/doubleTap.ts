@@ -4,15 +4,9 @@ export const DOUBLE_TAP_MS = 500
 // How far apart the two taps of a double tap can land, in CSS pixels.
 const DOUBLE_TAP_REACH = 40
 
-/**
- * For taps that open or close the picker: ignores a second tap in the same place, which would land on whatever
- * is there now.
- */
-export function ignoreDoubleTap({ clientX, clientY }: { clientX: number; clientY: number }) {
-  // A click from the keyboard has no place.
-  if (clientX === 0 && clientY === 0) return
+function ignoreTapsWhere(matches: (event: MouseEvent) => boolean) {
   const ignore = (event: MouseEvent) => {
-    if (Math.hypot(event.clientX - clientX, event.clientY - clientY) > DOUBLE_TAP_REACH) return
+    if (!matches(event)) return
     event.preventDefault()
     event.stopPropagation()
   }
@@ -22,4 +16,17 @@ export function ignoreDoubleTap({ clientX, clientY }: { clientX: number; clientY
   setTimeout(() => {
     for (const name of events) window.removeEventListener(name, ignore, true)
   }, DOUBLE_TAP_MS)
+}
+
+/** For when the screen moves on by itself: ignores every tap for a moment, as it was meant for what was there. */
+export const ignoreTaps = () => ignoreTapsWhere(() => true)
+
+/**
+ * For taps that put something else under the finger, such as opening the picker: ignores a second tap in the same
+ * place.
+ */
+export function ignoreDoubleTap({ clientX, clientY }: { clientX: number; clientY: number }) {
+  // A click from the keyboard has no place.
+  if (clientX === 0 && clientY === 0) return
+  ignoreTapsWhere((event) => Math.hypot(event.clientX - clientX, event.clientY - clientY) <= DOUBLE_TAP_REACH)
 }

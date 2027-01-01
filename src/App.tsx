@@ -38,7 +38,8 @@ export default function App() {
   const tab = Object.hasOwn(TAB_FOR, section) ? TAB_FOR[section] : 'workout'
 
   // Here and not in ActiveWorkout, so that a rest still counts down and beeps on the other tabs.
-  const active = useLiveQuery(activeWorkout)
+  const stored = useLiveQuery(async () => ({ active: await activeWorkout() }))
+  const active = stored?.active
   const restEndsAt = active?.restEndsAt
   const [restFailed, setRestFailed] = useState(false)
 
@@ -57,6 +58,8 @@ export default function App() {
   useSaveTypingOnHide()
 
   const logging = section === 'workout' && id === 'active'
+  // The space goes to the set. Shown if it turns out that there is no workout to log.
+  const hideTabs = logging && (!stored || active !== undefined)
 
   // A new screen starts at the top, not where the last one was scrolled to.
   useEffect(() => {
@@ -76,16 +79,18 @@ export default function App() {
       {active && restEndsAt !== undefined && (
         <RestTimer key={active.id} endsAt={restEndsAt} onChange={(endsAt) => changeRest(active.id, endsAt)} />
       )}
-      <nav className="tabbar" aria-label="Main">
-        {TABS.map(({ id, label, icon }) => (
-          <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              {icon}
-            </svg>
-            {label}
-          </a>
-        ))}
-      </nav>
+      {!hideTabs && (
+        <nav className="tabbar" aria-label="Main">
+          {TABS.map(({ id, label, icon }) => (
+            <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                {icon}
+              </svg>
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
     </>
   )
 }

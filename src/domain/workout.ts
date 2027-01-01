@@ -25,6 +25,22 @@ export function countSets(exercises: WorkoutExercise[]): { done: number; notDone
   return { done, notDone: sets.length - done }
 }
 
+/** The next exercise with sets left after the given one, starting over at the top. Without one, the first. */
+export function nextWithSetsLeft<E extends WorkoutExercise & { id: string }>(exercises: E[], id?: string): E | undefined {
+  const start = exercises.findIndex(e => e.id === id) + 1
+  return [...exercises.slice(start), ...exercises.slice(0, start)].find(e => countSets([e]).notDone > 0)
+}
+
+/**
+ * The exercise's sets and different notes in a workout: of one of its entries there, counted from 0, or of all when
+ * none is given or there are not that many.
+ */
+export function setsOfEntry(workout: Workout, exerciseId: string, entry?: number): { sets: SetEntry[]; notes: string } {
+  const all = workout.exercises.filter(e => e.exerciseId === exerciseId)
+  const exercises = entry !== undefined && all[entry] ? [all[entry]] : all
+  return { sets: exercises.flatMap(e => e.sets), notes: joinNotes(exercises) }
+}
+
 /** Whether sets are durations. The exercise says so; only when it is missing do its sets have to tell. */
 export const isTimed = (exercise: Exercise | undefined, sets: SetEntry[]): boolean =>
   exercise ? exercise.timed === true : sets.some(s => s.seconds !== undefined)

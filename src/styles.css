@@ -25,18 +25,18 @@
   --radius-sm: 10px;
   --tap: 48px;
 
-  /* Anything fixed above the tab bar sits at bottom: var(--tabbar-total). */
+  /* Anything fixed above the tab bar, or the bar that takes its place, sits at bottom: var(--bar-total). */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --tabbar-height: 64px;
-  --tabbar-total: calc(var(--tabbar-height) + var(--safe-bottom));
+  --bar-height: 64px;
+  --bar-total: calc(var(--bar-height) + var(--safe-bottom));
   --rest-height: 72px;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   line-height: 1.4;
 
-  /* Keeps a focused control clear of the tab bar and the rest timer. */
-  scroll-padding-bottom: calc(var(--tabbar-total) + var(--rest-height) + var(--space-4));
+  /* Keeps a focused control clear of the bar at the bottom and the rest timer. */
+  scroll-padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-4));
 }
 
 *,
@@ -91,7 +91,7 @@ a {
   margin: 0 auto;
   padding: calc(var(--space-5) + env(safe-area-inset-top, 0px))
     calc(var(--space-4) + env(safe-area-inset-right, 0px))
-    calc(var(--tabbar-total) + var(--space-6))
+    calc(var(--bar-total) + var(--space-6))
     calc(var(--space-4) + env(safe-area-inset-left, 0px));
 }
 
@@ -418,52 +418,248 @@ textarea {
 
 /* Logging a workout */
 
-.exercise-card {
-  padding-inline: var(--space-3);
+/* The bar with Done takes the place of the tab bar, and rides on top of the phone's keyboard. */
+:root:has(.log-bar) {
+  --bar-height: 72px;
+  --bar-total: calc(var(--bar-height) + var(--safe-bottom) + var(--keyboard, 0px));
 }
 
-.set-row {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) minmax(52px, 26%);
-  gap: var(--space-1);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+/* The keyboard already covers the home indicator. */
+:root.keyboard-open {
+  --safe-bottom: 0px;
 }
 
-.set-side {
+/* On a small screen, the field being typed in needs the space of the rest timer. */
+@media (max-height: 700px) {
+  :root.keyboard-open .rest-timer {
+    display: none;
+  }
+}
+
+.screen:has(.log-bar) {
+  gap: var(--space-3);
+  padding-top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+}
+
+.log-header {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
 }
 
-.set-number {
-  display: grid;
-  place-items: center;
-  height: 56px;
-  color: var(--muted);
-  font-size: 1.25rem;
+.log-back {
+  flex: none;
+  gap: var(--space-1);
+  padding-inline: 0 var(--space-1);
+}
+
+.log-back svg {
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.log-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.log-title {
+  overflow: hidden;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-elapsed {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.log-list {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Empty, it must not add a gap either. */
+.new-best {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: rgb(200 245 96 / 14%);
+  color: var(--accent);
   font-weight: 700;
 }
 
-.set-row-done .set-number {
+.new-best:empty {
+  margin-top: calc(-1 * var(--space-3));
+  padding: 0;
+}
+
+.exercise {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.exercise > .note-field {
+  margin-block: 0;
+}
+
+.exercise-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.advice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.advice-text {
+  min-height: var(--tap);
+}
+
+.advice-text > .muted {
+  font-size: 0.9375rem;
+}
+
+.advice-aim {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.advice-use {
+  flex: none;
+  border-color: var(--accent);
   color: var(--accent);
 }
 
-.set-remove {
-  height: 56px;
+.sets {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--muted);
+  font: inherit;
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.set-line:active {
+  background: var(--surface-2);
+}
+
+.set-line-done {
+  color: var(--text);
+}
+
+.set-number {
+  min-width: 1.25em;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.set-value {
+  flex: 1;
+  font-weight: 600;
+}
+
+.set-check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.set-open {
+  margin-block: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.set-open + .card {
+  margin-block: var(--space-2);
+}
+
+.set-head {
+  display: flex;
+  align-items: center;
+}
+
+.set-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding-left: var(--space-1);
+  font-weight: 700;
+}
+
+.set-title-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent);
+}
+
+.set-head > .btn {
+  padding-inline: var(--space-2);
+}
+
+.set-remove {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .set-steppers {
   display: flex;
-  flex-direction: column;
   gap: var(--space-2);
 }
 
-/* One stepper, level with the middle of Done. */
-.set-row-timed > .set-steppers {
-  justify-content: center;
+/* Weights have more digits than reps. */
+.set-steppers > .stepper {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.set-steppers > .stepper:first-child:not(:only-child) {
+  flex-grow: 1.15;
 }
 
 .stepper {
@@ -500,6 +696,11 @@ textarea {
   text-align: center;
 }
 
+/* Such as 1102.5, which has to fit beside the reps. */
+.stepper .input-long {
+  font-size: 1.25rem;
+}
+
 .stepper-caption {
   position: absolute;
   inset: auto 0 4px;
@@ -509,28 +710,6 @@ textarea {
   line-height: 1;
   text-align: center;
   pointer-events: none;
-}
-
-.set-done {
-  flex-direction: column;
-  gap: 0;
-  margin-left: var(--space-1);
-  padding: 0;
-}
-
-.set-done:not(.btn-primary) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.set-done svg {
-  width: 28px;
-  height: 28px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .note {
@@ -574,32 +753,99 @@ textarea {
   resize: none;
 }
 
-/* Too narrow for Done beside the steppers without cutting off the numbers. */
-@media (max-width: 374px) {
-  .set-row {
-    grid-template-columns: 48px minmax(0, 1fr);
-    row-gap: var(--space-2);
+/* Too narrow for weight and reps side by side. */
+@media (max-width: 359px) {
+  .set-steppers {
+    flex-direction: column;
   }
+}
 
-  .set-done {
-    flex-direction: row;
-    grid-column: 1 / -1;
-    gap: var(--space-2);
-    margin-left: 0;
-  }
+.steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
 
-  /* With one stepper, × fits beside Done instead of on a line of its own. */
-  .set-row-timed > .set-side {
-    display: contents;
-  }
+.step {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  min-width: 0;
+  padding: var(--space-1) 0;
+  line-height: 1.3;
+}
 
-  .set-row-timed .set-remove {
-    grid-row: 2;
-  }
+.step-next {
+  align-items: flex-end;
+}
 
-  .set-row-timed > .set-done {
-    grid-column: 2;
-  }
+.step-way {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.step-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-bar {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 0 0;
+  height: var(--bar-total);
+  /* With the border, 8px. */
+  padding: 7px calc(var(--space-4) + env(safe-area-inset-right, 0px)) 0
+    calc(var(--space-4) + env(safe-area-inset-left, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.log-main {
+  display: flex;
+  width: 100%;
+  max-width: 528px;
+  height: 56px;
+  margin: 0 auto;
+  font-size: 1.1875rem;
+  font-weight: 750;
+}
+
+.log-main > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jump-row {
+  display: flex;
+  align-items: center;
+}
+
+.jump-row > .list-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.jump-row-current {
+  box-shadow: inset 4px 0 var(--accent);
+}
+
+.jump-complete {
+  color: var(--accent);
+}
+
+.jump-remove {
+  flex: none;
+  margin-right: var(--space-1);
+  color: var(--muted);
+}
+
+.list .card {
+  margin: 0 var(--space-3) var(--space-3);
 }
 
 .save-error {
@@ -711,21 +957,23 @@ textarea {
   margin: 0 auto;
 }
 
-/* Rest timer, fixed above the tab bar */
+/* Rest timer, fixed above the bar at the bottom */
 
 .screen-resting {
-  padding-bottom: calc(var(--tabbar-total) + var(--rest-height) + var(--space-6));
+  padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-6));
 }
 
 .rest-timer {
   position: fixed;
   z-index: 10;
-  inset: auto 0 var(--tabbar-total) 0;
+  inset: auto 0 var(--bar-total) 0;
   height: var(--rest-height);
   padding: 0 calc(var(--space-4) + env(safe-area-inset-right, 0px)) 0
     calc(var(--space-4) + env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--accent);
   background: var(--surface-2);
+  /* Leaves no gap to the bar below where the phone rounds their places. */
+  box-shadow: 0 1px var(--surface-2);
 }
 
 .rest-timer-row {
@@ -759,7 +1007,7 @@ textarea {
   inset: auto 0 0 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  height: var(--tabbar-total);
+  height: var(--bar-total);
   padding: 0 env(safe-area-inset-right, 0px) var(--safe-bottom) env(safe-area-inset-left, 0px);
   border-top: 1px solid var(--border);
   background: var(--surface);
