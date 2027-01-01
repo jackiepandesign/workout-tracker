@@ -15,17 +15,12 @@ const LONGEST_BREAK_MS = 28 * 24 * 60 * 60_000
 const REPS_BEFORE_STEP = 3
 const REPS_WITHOUT_WEIGHT = 2
 
-/**
- * The reps done most often, on a tie the ones done first. Sets with less than half the reps of the best one are left
- * out, as failed or only tried. Null when none has any reps.
- */
-function usualReps(sets: SetEntry[]): number | null {
-  const best = Math.max(...sets.map((s) => s.reps))
-  if (best === 0) return null
+/** The reps done most often, the higher number on a tie. At least 1, so that there is something to aim for. */
+function usualReps(sets: SetEntry[]): number {
   const counts = new Map<number, number>()
-  for (const { reps } of sets) if (reps * 2 >= best) counts.set(reps, (counts.get(reps) ?? 0) + 1)
-  // In the order done, which sorting keeps on a tie.
-  return [...counts].sort(([, timesA], [, timesB]) => timesB - timesA)[0][0]
+  for (const { reps } of sets) counts.set(reps, (counts.get(reps) ?? 0) + 1)
+  const [[reps]] = [...counts].sort(([a, timesA], [b, timesB]) => timesB - timesA || b - a)
+  return Math.max(1, reps)
 }
 
 const heaviestSet = (sets: SetEntry[]) => sets.reduce((a, b) => (compareWeights(b, a) > 0 ? b : a))
@@ -48,19 +43,18 @@ function isSmallRise(from: SetEntry, to: SetEntry): boolean {
 /**
  * The target when the routine has none: the usual reps in the first of the latest sessions in a row at one working
  * weight. Not in the last session, where following the advice to do more reps would raise the target each time. After
- * a small rise the target from before still holds if it is higher, so that falling reps never ask for more weight. Null
- * when no set that counts has any reps.
+ * a small rise the target from before still holds if it is higher, so that falling reps never ask for more weight.
  */
-function targetFromHistory(history: { sets: SetEntry[] }[]): number | null {
-  let run: { top: SetEntry; target: number | null } | undefined
+function targetFromHistory(history: { sets: SetEntry[] }[]): number {
+  let run: { top: SetEntry; target: number } | undefined
   for (const { sets } of history) {
     const working = workingSets(sets)
     const top = working[0]
-    if (run && run.target !== null && compareWeights(top, run.top) === 0) continue
-    const before = run && isSmallRise(run.top, top) ? run.target : null
-    run = { top, target: Math.max(usualReps(working) ?? 0, before ?? 0) || null }
+    if (run && compareWeights(top, run.top) === 0) continue
+    const target = usualReps(working)
+    run = { top, target: run && isSmallRise(run.top, top) ? Math.max(target, run.target) : target }
   }
-  return run?.target ?? null
+  return run?.target ?? 1
 }
 
 /** Whether one step is more than 10% of the weight. The margin keeps rounding errors from tipping exactly 10% over. */
@@ -107,8 +101,8 @@ export function targetOf(
 }
 
 /**
- * Advice from the sessions of an exercise, oldest first. Null without any, when the last is too long ago, when there
- * are no reps to go by, or when the weight is too small to show in the unit.
+ * Advice from the sessions of an exercise, oldest first. Null without any, when the last is too long ago, or when the
+ * weight is too small to show in the unit.
  */
 export function advise(
   history: DatedSets[],
@@ -129,7 +123,6 @@ export function advise(
   }
 
   const target = targetReps ?? targetFromHistory(logged)
-  if (target === null) return null
   const working = workingSets(sets)
   const heaviest = working[0]
   const weight = convert(heaviest.weight, heaviest.unit, unit)
