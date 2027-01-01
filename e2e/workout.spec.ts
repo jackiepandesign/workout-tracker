@@ -564,6 +564,12 @@ for (const width of [320, 390]) {
       await check('routine')
       await button(page, 'Add note to Plank').click()
       await check('routine, note')
+      await button(page, `Reps: auto, ${LONG_NAME}`).click()
+      await check('routine, reps')
+      // The second tap of a double tap is ignored there for a moment.
+      await settled(page)
+      await button(page, `Increase reps for ${LONG_NAME}`).click()
+      await expect(field(page, `Reps for ${LONG_NAME}`)).toHaveValue('12')
       await button(page, 'Fewer sets for Plank').click()
       await page.getByRole('link', { name: 'Back' }).click()
       await expect(button(page, 'Keep editing')).toBeVisible()
@@ -928,5 +934,22 @@ for (const gap of [120, 250]) {
     await answer(page, 'Yes, delete')
     await expect(heading(page, 'Workout')).toBeVisible()
     await expect(page.getByText('No routines yet', { exact: false })).toBeVisible()
+  })
+}
+
+for (const gap of [120, 250]) {
+  test(`a double tap on Remove in the routine editor removes one exercise, ${gap} ms apart`, async ({ page }) => {
+    await page.goto('./#/routine/new')
+    for (let i = 0; i < 3; i++) {
+      // A tap in the place of the one before it is ignored for a moment.
+      await settled(page)
+      await pickExercise(page, 'Add exercise', 'Bench press')
+    }
+    const removes = button(page, /^Remove /)
+    await expect(removes).toHaveCount(3)
+    await settled(page)
+    // The next card's Remove comes up in the same place.
+    await doubleTap(page, button(page, 'Remove Bench press'), gap)
+    await expect(removes).toHaveCount(2)
   })
 }

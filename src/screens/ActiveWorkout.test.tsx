@@ -1125,6 +1125,97 @@ describe('swapping', () => {
   })
 })
 
+describe('the swap list', () => {
+  const dialog = async () => within(await screen.findByRole('dialog', { name: 'Swap Leg press' }))
+  const groups = (list: Awaited<ReturnType<typeof dialog>>) =>
+    list.queryAllByRole('region').map((region) => ({
+      heading: region.getAttribute('aria-label'),
+      names: within(region)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    }))
+  const did = (exerciseId: string, done = true): WorkoutExercise => ({ exerciseId, sets: [set(100, 8, done)] })
+
+  async function openSwap(inWorkout: WorkoutExercise[] = []) {
+    await putActive([did('leg-press', false), ...inWorkout])
+    const user = await open()
+    await user.click(await button('Swap Leg press'))
+    const list = await dialog()
+    await list.findByRole('region', { name: 'Chest' })
+    return { user, list }
+  }
+
+  it('puts the same muscle first, and in it what was done before, latest first', async () => {
+    await putFinished('a', NOW - 3000, [did('squat'), did('leg-press'), did('bench-press'), did('lunge')])
+    await putFinished('b', NOW - 2000, [did('leg-curl'), did('hip-thrust', false)])
+    await putFinished('c', NOW - 1000, [did('squat')])
+    const { list } = await openSwap()
+    await list.findByRole('region', { name: "Legs you've done" })
+
+    const [done, other, ...rest] = groups(list)
+    expect(done).toEqual({ heading: "Legs you've done", names: ['Squat', 'Leg curl', 'Lunge'] })
+    expect(other).toEqual({
+      heading: 'Other legs',
+      names: ['Calf raise', 'Front squat', 'Hip thrust', 'Leg extension', 'Romanian deadlift'],
+    })
+    expect(rest.map((g) => g.heading)).toEqual(['Chest', 'Back', 'Shoulders', 'Arms', 'Core'])
+    // Other muscles are not split, and the one being swapped is nowhere.
+    expect(rest[0].names).toContain('Bench press')
+    expect(groups(list).flatMap((g) => g.names)).not.toContain('Leg press')
+  })
+
+  it('leaves out an empty group', async () => {
+    const { list } = await openSwap()
+    expect(groups(list)[0].heading).toBe('Other legs')
+    expect(list.queryByRole('region', { name: "Legs you've done" })).not.toBeInTheDocument()
+  })
+
+  it('searches every muscle, in the same order', async () => {
+    await putFinished('a', NOW - 1000, [did('romanian-deadlift'), did('leg-press')])
+    const { user, list } = await openSwap()
+    await user.type(list.getByRole('searchbox'), 'press')
+    expect(groups(list).map((g) => g.heading)).toEqual(['Chest', 'Shoulders', 'Arms'])
+
+    await user.clear(list.getByRole('searchbox'))
+    await user.type(list.getByRole('searchbox'), 'dead')
+    expect(groups(list)).toEqual([
+      { heading: "Legs you've done", names: ['Romanian deadlift'] },
+      { heading: 'Back', names: ['Deadlift'] },
+    ])
+  })
+
+  it('marks what is already in the workout, which can still be chosen', async () => {
+    const { user, list } = await openSwap([did('squat', false)])
+    const squat = list.getByRole('button', { name: /^Squat\s*In this workout$/ })
+    expect(list.getByRole('button', { name: 'Lunge' })).toBeVisible()
+    expect(list.getAllByText('In this workout')).toHaveLength(1)
+
+    await user.click(squat)
+    await waitFor(async () =>
+      expect((await stored()).exercises.map((e) => e.exerciseId)).toEqual(['squat', 'squat']),
+    )
+  })
+
+  it('also marks it when adding', async () => {
+    await putActive([did('squat', false)])
+    const user = await open()
+    const list = await openList()
+    await user.click(list.getByRole('button', { name: 'Add exercise' }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Add exercise' }))
+    expect(await picker.findByRole('button', { name: /^Squat\s*In this workout$/ })).toBeVisible()
+    expect(picker.queryByRole('region', { name: "Legs you've done" })).not.toBeInTheDocument()
+  })
+
+  it('gives the exercise swapped in no rep target', async () => {
+    await putActive([{ ...did('leg-press', false), targetReps: 8 }])
+    const user = await open()
+    await user.click(await button('Swap Leg press'))
+    await user.click(await (await dialog()).findByRole('button', { name: 'Lunge' }))
+    await waitFor(async () => expect((await stored()).exercises[0].exerciseId).toBe('lunge'))
+    expect((await stored()).exercises[0]).not.toHaveProperty('targetReps')
+  })
+})
+
 describe('double taps around the picker', () => {
   const place = { clientX: 200, clientY: 300 }
 

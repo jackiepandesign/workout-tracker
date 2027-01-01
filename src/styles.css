@@ -360,6 +360,23 @@ textarea {
   text-align: center;
 }
 
+/* A note at the end of a row, such as "In this workout". */
+.list-mark {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.rep-auto {
+  align-self: flex-start;
+}
+
+/* As wide as the row of sets above it. */
+.rep-target {
+  width: 14.375rem;
+}
+
 .back {
   align-self: flex-start;
   justify-content: flex-start;

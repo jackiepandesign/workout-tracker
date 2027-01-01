@@ -1,18 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type FormEvent } from 'react'
+import { ignoreDoubleTap } from '../components/doubleTap'
 import ExercisePicker from '../components/ExercisePicker'
 import { NoteField } from '../components/NoteField'
 import Question from '../components/Question'
 import { db } from '../data/db'
 import { deleteRoutine, newId, saveRoutine } from '../data/store'
 import { exerciseLabels } from '../domain/labels'
-import { cleanNote } from '../domain/workout'
+import { cleanNote, MAX_TARGET_REPS } from '../domain/workout'
 import { navigate, useAskBeforeLeaving } from '../router'
 import type { Routine } from '../types'
 
 const MIN_SETS = 1
 const MAX_SETS = 10
 const DEFAULT_SETS = 3
+/** Where − and + start from auto. */
+const FIRST_TARGET_REPS = 12
 
 /** Edits the routine with this id, or a new one when there is none. Remount it (key) to change id. */
 export default function RoutineEditor({ id }: { id?: string }) {
@@ -53,9 +56,9 @@ function RoutineForm({ saved }: { saved?: Routine }) {
   const draft: Routine = {
     id: routineId,
     name: name.trim(),
-    items: items.map(({ exerciseId, targetSets, note = '' }) => {
+    items: items.map(({ exerciseId, targetSets, targetReps, note = '' }) => {
       const cleaned = cleanNote(note)
-      return { exerciseId, targetSets, ...(cleaned && { note: cleaned }) }
+      return { exerciseId, targetSets, ...(targetReps !== undefined && { targetReps }), ...(cleaned && { note: cleaned }) }
     }),
   }
   const draftText = JSON.stringify(draft)
@@ -80,6 +83,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
   function setTarget(index: number, targetSets: number) {
     change(items.map((item, i) => (i === index ? { ...item, targetSets } : item)))
+  }
+
+  function setTargetReps(index: number, targetReps: number | undefined) {
+    change(items.map((item, i) => (i === index ? { ...item, targetReps } : item)))
   }
 
   function setNote(index: number, note: string) {
@@ -176,6 +183,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
                 +
               </button>
             </div>
+            {/* Not before it is known whether the exercise is timed, which has no reps. */}
+            {exercises && !exercises.find((e) => e.id === item.exerciseId)?.timed && (
+              <RepTarget exercise={labels[i]} value={item.targetReps} onChange={(reps) => setTargetReps(i, reps)} />
+            )}
             <div className="actions">
               <button
                 type="button"
@@ -199,7 +210,11 @@ function RoutineForm({ saved }: { saved?: Routine }) {
                 type="button"
                 className="btn btn-danger"
                 aria-label={`Remove ${labels[i]}`}
-                onClick={() => change(items.filter((_, j) => j !== i))}
+                onClick={(event) => {
+                  // The next exercise's Remove may come up in the same place.
+                  ignoreDoubleTap(event)
+                  change(items.filter((_, j) => j !== i))
+                }}
               >
                 Remove
               </button>
@@ -238,5 +253,99 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
       {picking && <ExercisePicker onPick={add} onClose={() => setPicking(false)} />}
     </>
+  )
+}
+
+/** The rep target of one exercise; undefined is auto. */
+function RepTarget({
+  exercise,
+  value,
+  onChange,
+}: {
+  exercise: string
+  value: number | undefined
+  onChange: (reps: number | undefined) => void
+}) {
+  // Stays open once opened, so that clearing the field does not take it away.
+  const [open, setOpen] = useState(value !== undefined)
+  // What is being typed, and the target from before it, which stays if that is not a number of reps.
+  const [typing, setTyping] = useState<{ text: string; before: number | undefined }>()
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="btn rep-auto"
+        aria-label={`Reps: auto, ${exercise}`}
+        onClick={(event) => {
+          // The second tap of a double tap would land on − or +.
+          ignoreDoubleTap(event)
+          setOpen(true)
+        }}
+      >
+        Reps: auto
+      </button>
+    )
+  }
+
+  function type(text: string) {
+    const before = typing ? typing.before : value
+    setTyping({ text, before })
+    const reps = /^\d+$/.test(text) ? Number(text) : 0
+    if (text === '') onChange(undefined)
+    else onChange(reps >= 1 && reps <= MAX_TARGET_REPS ? reps : before)
+  }
+
+  function step(by: -1 | 1) {
+    setTyping(undefined)
+    onChange(value === undefined ? FIRST_TARGET_REPS : Math.min(MAX_TARGET_REPS, Math.max(1, value + by)))
+  }
+
+  return (
+    <div className="stepper rep-target">
+      <button
+        type="button"
+        className="btn btn-icon"
+        aria-label={`Decrease reps for ${exercise}`}
+        disabled={value !== undefined && value <= 1}
+        onClick={() => step(-1)}
+      >
+        −
+      </button>
+      <span className="stepper-field">
+        <input
+          className="input num"
+          type="text"
+          inputMode="numeric"
+          enterKeyHint="done"
+          autoComplete="off"
+          maxLength={3}
+          placeholder="auto"
+          aria-label={`Reps for ${exercise}`}
+          value={typing?.text ?? value ?? ''}
+          onChange={(e) => type(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setTyping(undefined)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            // Not the form's Enter, which would save the routine.
+            e.preventDefault()
+            e.currentTarget.blur()
+          }}
+        />
+        <span className="stepper-caption" aria-hidden="true">
+          reps
+        </span>
+      </span>
+      <button
+        type="button"
+        className="btn btn-icon"
+        aria-label={`Increase reps for ${exercise}`}
+        disabled={value !== undefined && value >= MAX_TARGET_REPS}
+        onClick={() => step(1)}
+      >
+        +
+      </button>
+    </div>
   )
 }

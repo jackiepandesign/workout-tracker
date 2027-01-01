@@ -498,6 +498,8 @@ function Logger({
       {picking && (
         <ExercisePicker
           title={picking === 'add' ? undefined : `Swap ${picking.label}`}
+          suggestFor={picking === 'add' ? undefined : find(picking.swap)?.exerciseId}
+          inWorkout={workout.exercises.map((e) => e.exerciseId)}
           onPick={pick}
           onClose={() => setPicking(undefined)}
         />
