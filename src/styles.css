@@ -379,6 +379,56 @@ textarea {
   padding-inline: 0;
 }
 
+/* A way back on the left and an action on the right. */
+.top-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: calc(-1 * var(--space-3));
+}
+
+.top-row > .btn-ghost {
+  margin-bottom: 0;
+  padding-inline: 0;
+}
+
+/* Stays at the top with Save, however long the workout is. From edge to edge, to hide what scrolls under it. */
+.edit-head {
+  position: sticky;
+  z-index: 5;
+  top: env(safe-area-inset-top, 0px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.edit-head > .top-row {
+  margin-bottom: 0;
+}
+
+/* Keeps a focused field clear of it. */
+:root:has(.edit-head) {
+  scroll-padding-top: calc(72px + env(safe-area-inset-top, 0px));
+}
+
+.edit-exercise {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* As tall and wide as the other fields on an iPhone too. */
+.input[type='date'] {
+  appearance: none;
+}
+
+.input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .error {
   color: var(--danger);
   font-weight: 600;

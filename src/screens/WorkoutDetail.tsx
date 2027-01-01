@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { ignoreDoubleTap } from '../components/doubleTap'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { db } from '../data/db'
@@ -59,9 +60,14 @@ export default function WorkoutDetail({ id }: { id: string }) {
 
   return (
     <>
-      <a className="btn btn-ghost back" href="#/history">
-        All workouts
-      </a>
+      <div className="top-row">
+        <a className="btn btn-ghost back" href="#/history">
+          All workouts
+        </a>
+        <a className="btn btn-ghost" href={`#/history/${id}/edit`} onClick={ignoreDoubleTap}>
+          Edit workout
+        </a>
+      </div>
       <h1 className="page-title">{workout.name}</h1>
       <p className="muted">
         {dateLabel(workout.startedAt)}

@@ -1,5 +1,5 @@
 import type { SetEntry, Workout } from '../types'
-import { finishWorkout, isTimed, prefillSets, summarizeSets } from './workout'
+import { dayValue, finishWorkout, isTimed, moveToDay, prefillSets, summarizeSets } from './workout'
 
 const set = (weight: number, reps: number, done = true): SetEntry => ({ weight, unit: 'lb', reps, done })
 
@@ -72,5 +72,36 @@ describe('finishWorkout', () => {
 
   it('returns null when no set is done', () => {
     expect(finishWorkout(workout(1, 'bench', [set(135, 8, false)]), 9)).toBeNull()
+  })
+})
+
+describe('moveToDay', () => {
+  const local = (month: number, day: number, hour: number, minute = 0) => new Date(2026, month - 1, day, hour, minute, 3, 4)
+  const from = (start: Date, minutes: number): Workout => ({
+    ...workout(start.getTime(), 'bench', [set(135, 8)]),
+    finishedAt: start.getTime() + minutes * 60_000,
+  })
+
+  beforeEach(() => void vi.stubEnv('TZ', 'America/New_York'))
+  afterEach(() => void vi.unstubAllEnvs())
+
+  it.each([
+    ['the clocks go forward', local(3, 1, 18, 5), '2026-03-10', [3, 10]],
+    ['the clocks go back', local(11, 5, 7, 30), '2026-10-20', [10, 20]],
+  ])('keeps the time of day and the duration when %s in between', (_, start, day, [month, date]) => {
+    const before = from(start, 65)
+    const after = moveToDay(before, day)
+    const expected = local(month, date, start.getHours(), start.getMinutes()).getTime()
+    expect(after).toStrictEqual({ ...before, startedAt: expected, finishedAt: expected + 65 * 60_000 })
+    expect(moveToDay(after, dayValue(before.startedAt))).toStrictEqual(before)
+  })
+
+  it('keeps the duration of a workout over midnight and on the night of a clock change', () => {
+    const { startedAt, finishedAt } = moveToDay(from(local(10, 20, 23, 30), 120), '2026-10-31')
+    expect([startedAt, finishedAt! - startedAt]).toEqual([local(10, 31, 23, 30).getTime(), 120 * 60_000])
+  })
+
+  it('adds no finish time', () => {
+    expect(moveToDay(workout(local(3, 1, 9).getTime(), 'bench', []), '2026-02-01')).not.toHaveProperty('finishedAt')
   })
 })

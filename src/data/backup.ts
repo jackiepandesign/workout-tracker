@@ -1,5 +1,5 @@
 import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
-import { MAX_SECONDS, MAX_TARGET_REPS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
+import { dayValue, MAX_SECONDS, MAX_TARGET_REPS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
 import { db } from './db'
 import { ensureSeeded, readSettings } from './store'
 
@@ -36,8 +36,7 @@ export function exportBackup(): Promise<string> {
 
 /** workout-backup-YYYY-MM-DD.json, by the date on the device. */
 export function backupFileName(now = new Date()): string {
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `workout-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`
+  return `workout-backup-${dayValue(now.getTime())}.json`
 }
 
 /** Replaces all data with the file's. A file that cannot be read in full, or a failed write, changes nothing. */

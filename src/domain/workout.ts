@@ -74,6 +74,29 @@ export function summarizeSets(sets: SetEntry[], unit: Unit, timed = false): stri
   return weights[0] > 0 ? `${weights[0]} × ${reps}` : reps
 }
 
+/** The local day as a date field has it: "2026-12-08". */
+export function dayValue(time: number): string {
+  const date = new Date(time)
+  const digits = (n: number, length: number) => String(n).padStart(length, '0')
+  return `${digits(date.getFullYear(), 4)}-${digits(date.getMonth() + 1, 2)}-${digits(date.getDate(), 2)}`
+}
+
+/** The time on another local day, given as in dayValue, at the same time of day. */
+export function onDay(time: number, day: string): number {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(time).setFullYear(year, month - 1, date)
+}
+
+/** Moves the workout to another day. It keeps its time of day and how long it took, also over a clock change. */
+export function moveToDay<W extends Workout>(w: W, day: string): W {
+  const startedAt = onDay(w.startedAt, day)
+  return {
+    ...w,
+    startedAt,
+    ...(w.finishedAt !== undefined && { finishedAt: startedAt + (w.finishedAt - w.startedAt) }),
+  }
+}
+
 export function finishWorkout<W extends Workout>(w: W, now: number): W | null {
   const exercises = w.exercises
     .map(e => ({ ...e, sets: e.sets.filter(s => s.done) }))

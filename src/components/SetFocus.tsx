@@ -14,7 +14,10 @@ const Check = () => (
   </svg>
 )
 
-/** An exercise's sets: the open one large, with its controls, and the others one line each. */
+/**
+ * An exercise's sets: the open one large, with its controls, and the others one line each. Without onUndo they are
+ * those of a past workout, where every set is done and removing one is not saved yet.
+ */
 export default function SetFocus({
   label,
   sets,
@@ -31,16 +34,17 @@ export default function SetFocus({
   sets: StoredSet[]
   openId?: string
   timed: boolean
-  unit: Unit
+  /** To show and enter weights in. Missing means the unit of each set. */
+  unit?: Unit
   onOpen: (set: StoredSet) => void
   /** Saves the change; false if that failed. */
   onChange: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
-  onUndo: (setId: string) => void
+  onUndo?: (setId: string) => void
   /** Settles when it is saved. */
   onRemove: (setId: string) => Promise<unknown> | void
 }) {
   const valueOf = (set: StoredSet) =>
-    timed ? timeOfSet(set) : setLabel(convert(set.weight, set.unit, unit), set.reps, unit)
+    timed ? timeOfSet(set) : setLabel(convert(set.weight, set.unit, unit ?? set.unit), set.reps, unit ?? set.unit)
 
   return (
     <ol className="sets">
@@ -52,16 +56,16 @@ export default function SetFocus({
               label={`${label} set ${i + 1}`}
               set={set}
               timed={timed}
-              unit={unit}
+              unit={unit ?? set.unit}
               onChange={(patch) => onChange(set.id, patch)}
-              onUndo={() => onUndo(set.id)}
+              onUndo={onUndo && (() => onUndo(set.id))}
               onRemove={() => onRemove(set.id)}
             />
           ) : (
             <button
               type="button"
               className={set.done ? 'set-line set-line-done' : 'set-line'}
-              aria-label={`Set ${i + 1}${set.done ? ', done' : ''}: ${valueOf(set)}`}
+              aria-label={`Set ${i + 1}${set.done && onUndo ? ', done' : ''}: ${valueOf(set)}`}
               onClick={(event) => {
                 ignoreDoubleTap(event)
                 onOpen(set)
@@ -69,7 +73,7 @@ export default function SetFocus({
             >
               <span className="set-number">{i + 1}</span>
               <span className="set-value">{valueOf(set)}</span>
-              {set.done && <Check />}
+              {set.done && onUndo && <Check />}
             </button>
           )}
         </li>
@@ -94,7 +98,7 @@ function OpenSet({
   timed: boolean
   unit: Unit
   onChange: (patch: Partial<SetEntry>) => Promise<boolean>
-  onUndo: () => void
+  onUndo?: () => void
   onRemove: () => Promise<unknown> | void
 }) {
   const [confirming, setConfirming] = useState(false)
@@ -105,13 +109,13 @@ function OpenSet({
         <div className="set-head">
           <p className="set-title">
             Set {number}
-            {set.done && (
+            {set.done && onUndo && (
               <span className="set-title-done">
                 <Check /> Done
               </span>
             )}
           </p>
-          {set.done && (
+          {set.done && onUndo && (
             <button
               type="button"
               className="btn btn-ghost"
@@ -129,7 +133,7 @@ function OpenSet({
             type="button"
             className="btn btn-ghost set-remove"
             aria-label={`Remove ${label}`}
-            onClick={(event) => (set.done ? setConfirming(true) : ignoreDoubleTap(event, onRemove()))}
+            onClick={(event) => (set.done && onUndo ? setConfirming(true) : ignoreDoubleTap(event, onRemove()))}
           >
             Remove
           </button>

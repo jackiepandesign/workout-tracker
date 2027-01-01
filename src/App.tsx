@@ -13,6 +13,7 @@ import HistoryScreen, { forgetHistoryView } from './screens/HistoryScreen'
 import RoutineEditor from './screens/RoutineEditor'
 import SettingsScreen from './screens/SettingsScreen'
 import WorkoutDetail from './screens/WorkoutDetail'
+import WorkoutEditor from './screens/WorkoutEditor'
 import WorkoutHome from './screens/WorkoutHome'
 
 type Tab = 'workout' | 'history' | 'exercises' | 'settings'
@@ -33,7 +34,7 @@ const TAB_FOR: Record<string, Tab> = {
 }
 
 export default function App() {
-  const [section, id] = useRoute()
+  const [section, id, action] = useRoute()
   // hasOwn, so that "#/constructor" does not find an inherited key.
   const tab = Object.hasOwn(TAB_FOR, section) ? TAB_FOR[section] : 'workout'
 
@@ -57,6 +58,7 @@ export default function App() {
 
   useSaveTypingOnHide()
 
+  const editing = section === 'history' && action === 'edit'
   const logging = section === 'workout' && id === 'active'
   // The space goes to the set. Shown if it turns out that there is no workout to log.
   const hideTabs = logging && (!stored || active !== undefined)
@@ -66,15 +68,15 @@ export default function App() {
     // History goes back to its place by itself, once its workouts are read.
     document.documentElement.scrollTop = 0
     if (!id && section !== 'history') forgetHistoryView()
-  }, [section, id])
+  }, [section, id, action])
 
   return (
     <>
       <main className={restEndsAt === undefined ? 'screen' : 'screen screen-resting'}>
         {restFailed && <SaveError onDismiss={() => setRestFailed(false)} />}
-        {/* Not in the routine editor, where a reload would lose the draft. */}
-        {section !== 'routine' && !logging && <UpdateMessage />}
-        {renderScreen(tab, section, id)}
+        {/* Not in the editors, where a reload would lose the draft. */}
+        {section !== 'routine' && !editing && !logging && <UpdateMessage />}
+        {renderScreen(tab, section, id, editing)}
         {/* Last, so that it moves no button under a thumb when it appears during a workout. */}
         {logging && <UpdateMessage />}
       </main>
@@ -103,11 +105,12 @@ export default function App() {
   )
 }
 
-function renderScreen(tab: Tab, section: string, id?: string) {
+function renderScreen(tab: Tab, section: string, id: string | undefined, editing: boolean) {
   if (section === 'routine') {
     return <RoutineEditor key={id} id={id === 'new' ? undefined : id} />
   }
   if (section === 'workout' && id === 'active') return <ActiveWorkout />
+  if (id && editing) return <WorkoutEditor key={id} id={id} />
   if (section === 'history' && id) return <WorkoutDetail key={id} id={id} />
   if (section === 'exercise' && id) return <ExerciseDetail key={id} id={id} />
   if (tab === 'workout') return <WorkoutHome />
