@@ -978,7 +978,7 @@ describe('finishing', () => {
     expect((await stored()).status).toBe('active')
 
     await user.click(await answerable('Finish workout'))
-    await waitFor(() => expect(window.location.hash).toBe('#/history'))
+    await waitFor(() => expect(window.location.hash).toBe('#/history/now/summary'))
     expect((await storedSets())[0]).toEqual([set(135, 8, true)])
   })
 
@@ -992,9 +992,9 @@ describe('finishing', () => {
     expect(window.location.hash).toBe('#/workout/active')
 
     fireEvent.click(await button('Finish'))
-    await waitFor(() => expect(window.location.hash).toBe('#/history'))
+    await waitFor(() => expect(window.location.hash).toBe('#/history/now/summary'))
     expect((await stored()).status).toBe('finished')
-    expect(await screen.findByRole('heading', { name: 'History' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /^Workout complete/ })).toBeVisible()
     expect(screen.queryByRole('region', { name: 'Rest timer' })).not.toBeInTheDocument()
   })
 
@@ -1031,7 +1031,7 @@ describe('finishing', () => {
     fireEvent.click(await doneButton())
     fireEvent.click(all)
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish' }))
-    await waitFor(() => expect(window.location.hash).toBe('#/history'))
+    await waitFor(() => expect(window.location.hash).toBe('#/history/now/summary'))
     expect((await stored()).status).toBe('finished')
   })
 
@@ -1473,7 +1473,7 @@ describe('notes', () => {
     const again = await open()
     expect(await note()).toHaveValue('wide grip')
     await again.click(await button('Finish'))
-    await again.click(await screen.findByRole('link', { name: /push day/i }))
+    await again.click(await screen.findByRole('link', { name: 'View or edit sets' }))
     expect(await screen.findByText('wide grip')).toBeVisible()
     await again.click(screen.getByRole('link', { name: 'Bench press' }))
     expect(await screen.findByRole('link', { name: /135 lb × 8.*wide grip/ })).toBeVisible()
@@ -1729,7 +1729,7 @@ describe('failed saves', () => {
 
     fireEvent.click((await openList()).getByRole('button', { name: 'Finish' }))
     fireEvent.click(await answerable('Finish workout'))
-    await waitFor(() => expect(window.location.hash).toBe('#/history'))
+    await waitFor(() => expect(window.location.hash).toBe('#/history/now/summary'))
   })
 
   it('shows a failure in the list, which covers the page', async () => {

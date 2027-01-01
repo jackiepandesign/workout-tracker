@@ -167,6 +167,30 @@ describe('export', () => {
   })
 })
 
+describe('spreadsheet', () => {
+  it('shares the finished workouts as CSV', async () => {
+    await db.workouts.put({
+      id: 'w', name: 'Push', status: 'finished', startedAt: Date.now() - 60_000, finishedAt: Date.now(),
+      exercises: [{ id: 'e', exerciseId: 'bench-press', sets: [{ id: 's', weight: 100, unit: 'lb', reps: 5, done: true }] }],
+    })
+    const share = shareWith(async () => {})
+    const user = await open()
+    await user.click(button('Export CSV'))
+    await vi.waitFor(() => expect(share).toHaveBeenCalled())
+    const [{ files }] = share.mock.calls[0] as unknown as [{ files: File[] }]
+    expect(files[0].name).toMatch(/^workouts-\d{4}-\d\d-\d\d\.csv$/)
+    expect(await files[0].text()).toContain('Push,Bench press,Chest,1,100,lb,5,,')
+  })
+
+  it('says so when there is nothing to export', async () => {
+    const share = shareWith(async () => {})
+    const user = await open()
+    await user.click(button('Export CSV'))
+    expect(await screen.findByText('There are no finished workouts to export yet.')).toBeVisible()
+    expect(share).not.toHaveBeenCalled()
+  })
+})
+
 describe('restore', () => {
   /** A backup with one routine and one workout, taken and then deleted from the app. */
   async function backup() {

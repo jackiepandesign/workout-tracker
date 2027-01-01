@@ -40,13 +40,21 @@ async function openList(page: Page) {
   await settled(page)
 }
 
+/** From the summary, which comes up when a workout is finished. */
+async function toHistory(page: Page) {
+  await expect(heading(page, /^Workout complete/)).toBeVisible()
+  await settled(page)
+  await tab(page, 'History').click()
+  await expect(heading(page, 'History')).toBeVisible()
+}
+
 /** Finishes a workout that still has sets left to do. */
 async function finish(page: Page) {
   await settled(page)
   await openList(page)
   await button(page, 'Finish').click()
   await answer(page, 'Finish workout')
-  await expect(heading(page, 'History')).toBeVisible()
+  await toHistory(page)
 }
 
 // Made-up data with long texts, so that the layout is tested at its fullest.
@@ -237,7 +245,7 @@ test('guides from one routine to the next', async ({ page }) => {
   await logSet(page, 1, 'Bench press')
   await settled(page)
   await button(page, 'Finish').click()
-  await expect(heading(page, 'History')).toBeVisible()
+  await toHistory(page)
 
   await tab(page, 'Workout').click()
   await expect(heading(page, 'Next up: Day 3')).toBeVisible()
@@ -323,6 +331,7 @@ test('shows a logged workout in the calendar and the counts, and opens it from t
   await logSet(page, 1, 'Bench press')
   await settled(page)
   await button(page, 'Finish').click()
+  await toHistory(page)
 
   await expect(calendar).toContainText('3 workouts')
   await expect(chest.getByRole('cell')).toHaveText(['2', '1'])
@@ -1187,7 +1196,9 @@ for (const [width, height] of [
     }
     await settled(page)
     await button(page, 'Finish').click()
-    await expect(page).toHaveURL(/#\/history$/)
+    await expect(page).toHaveURL(/#\/history\/.+\/summary$/)
+    await expectPhoneLayout(page, 'summary')
+    await toHistory(page)
     await expect(page.getByText(/ · 10 sets/)).toHaveCount(2)
   })
 }

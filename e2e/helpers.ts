@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 export const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-export const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+export const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name, exact: true })
 export const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name })
 export const restTimer = (page: Page) => page.getByRole('region', { name: 'Rest timer' })
 export const updateMessage = (page: Page) => page.getByText('A new version is ready.')

@@ -65,3 +65,5 @@ feel is right, and features were missing. So:
 - Type: Instrument Sans (SIL Open Font License), bundled in `src/fonts` so that it works offline.
 - Moving between exercises: a row of all of them above Done, one tap to any, with a thin step for each exercise. In the gym,
   Previous and Next meant a lot of back and forth in supersets and when skipping ahead.
+- Finishing a workout leads to its summary: totals against the last time of the same workout, new bests, each exercise
+  against its last time, and sets per muscle. Ending early stays in the list of exercises, at the owner's wish.

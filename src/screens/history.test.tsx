@@ -244,7 +244,37 @@ describe('history list', () => {
     await put('now', 0, [['squat', [set(100, 5)]]], 'active')
     const user = await open('/workout/active')
     await user.click(await screen.findByRole('button', { name: 'Finish' }))
+    expect(await screen.findByRole('heading', { level: 1, name: /^Workout complete workout now$/i })).toBeVisible()
+    await user.click(screen.getByRole('link', { name: 'History' }))
     expect(await screen.findByRole('link', { name: /workout now/i })).toBeVisible()
+  })
+})
+
+describe('workout summary', () => {
+  const metric = (label: string) => screen.getByText(label, { selector: 'dt' }).parentElement!
+
+  it('shows the totals, the new bests and each exercise against the last time', async () => {
+    await put('a', 0, [['bench-press', [set(100, 10), set(100, 10)]], ['squat', [set(200, 5)]]])
+    await db.workouts.update('a', { name: 'Push' })
+    await put('b', 7, [['bench-press', [set(105, 10), set(105, 10)]], ['squat', [set(200, 5)]]])
+    await db.workouts.update('b', { name: 'Push' })
+    await open('/history/b/summary')
+    await screen.findByRole('heading', { level: 1, name: 'Workout complete Push' })
+    expect(metric('Sets')).toHaveTextContent('3Same')
+    expect(metric('Volume (lb)')).toHaveTextContent('3,100+100')
+    const bests = within(screen.getByRole('region', { name: '1 new best' }))
+    expect(bests.getByRole('listitem')).toHaveTextContent('Bench press105 lb × 10')
+    const all = within(screen.getByRole('region', { name: 'Each exercise against last time' })).getAllByRole('listitem')
+    expect(all.map((li) => li.lastElementChild!.textContent)).toEqual(['+5 lb', 'Same'])
+  })
+
+  it('opens from the workout, and says so when the workout is gone', async () => {
+    await put('a', 0, [['squat', [set(200, 5)]]])
+    const user = await open('/history/a')
+    await user.click(await screen.findByRole('link', { name: 'See summary' }))
+    expect(await screen.findByText('First time')).toBeVisible()
+    await db.workouts.delete('a')
+    expect(await screen.findByText('Workout not found.')).toBeVisible()
   })
 })
 

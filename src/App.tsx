@@ -16,6 +16,7 @@ import SettingsScreen from './screens/SettingsScreen'
 import WorkoutDetail from './screens/WorkoutDetail'
 import WorkoutEditor from './screens/WorkoutEditor'
 import WorkoutHome from './screens/WorkoutHome'
+import WorkoutSummary from './screens/WorkoutSummary'
 
 type Tab = 'workout' | 'history' | 'exercises' | 'settings'
 
@@ -76,6 +77,7 @@ export default function App() {
   useSaveTypingOnHide()
 
   const editing = section === 'history' && action === 'edit'
+  const summing = section === 'history' && action === 'summary'
   const logging = section === 'workout' && id === 'active'
   // The space goes to the set. Shown if it turns out that there is no workout to log.
   const hideTabs = logging && (!stored || active !== undefined)
@@ -105,7 +107,7 @@ export default function App() {
             )
           }
         >
-          {renderScreen(tab, section, id, editing)}
+          {renderScreen(tab, section, id, editing, summing)}
         </LoadBoundary>
         {/* Last, so that it moves no button under a thumb when it appears during a workout. */}
         {logging && <UpdateMessage />}
@@ -135,12 +137,13 @@ export default function App() {
   )
 }
 
-function renderScreen(tab: Tab, section: string, id: string | undefined, editing: boolean) {
+function renderScreen(tab: Tab, section: string, id: string | undefined, editing: boolean, summing: boolean) {
   if (section === 'routine') {
     return <RoutineEditor key={id} id={id === 'new' ? undefined : id} />
   }
   if (section === 'workout' && id === 'active') return <ActiveWorkout />
   if (id && editing) return <WorkoutEditor key={id} id={id} />
+  if (id && summing) return <WorkoutSummary key={id} id={id} />
   if (section === 'history' && id) return <WorkoutDetail key={id} id={id} />
   if (section === 'exercise' && id) return <ExerciseDetail key={id} id={id} />
   if (tab === 'workout') return <WorkoutHome />

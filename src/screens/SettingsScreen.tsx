@@ -2,10 +2,14 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState, type ChangeEvent } from 'react'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
+import { shareFile } from '../components/shareFile'
 import { useSaved } from '../components/useSaved'
 import { backupFileName, exportBackup, importBackup, parseBackup } from '../data/backup'
-import { readSettings, saveSettings } from '../data/store'
+import { db } from '../data/db'
+import { finishedWorkouts, readSettings, saveSettings } from '../data/store'
+import { workoutsCsv } from '../domain/csv'
 import { clockLabel, plural } from '../domain/labels'
+import { dayValue } from '../domain/workout'
 import type { Settings, Unit } from '../types'
 import { canKeepAwake } from '../useWakeLock'
 
@@ -28,6 +32,7 @@ export default function SettingsScreen() {
       {/* Nothing until loaded, so that the defaults never flash up in place of the saved choices. */}
       {settings && <Preferences settings={settings} />}
       <Backup />
+      <Spreadsheet />
       <section className="card" aria-labelledby="data-title">
         <h2 id="data-title" className="section-title">
           Your data
@@ -138,27 +143,6 @@ function Preferences({ settings }: { settings: Settings }) {
   )
 }
 
-/** Opens the share sheet where the file can be shared, and downloads it everywhere else. */
-async function exportFile() {
-  const name = backupFileName()
-  const file = new File([await exportBackup()], name, { type: 'application/json' })
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      return await navigator.share({ files: [file] })
-    } catch (e) {
-      // The user closed the share sheet.
-      if ((e as Error).name === 'AbortError') return
-      console.error(e)
-    }
-  }
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
-  link.download = name
-  link.click()
-  // Not at once: the browser may not have read the file yet.
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
-}
-
 /** "1 workout and 2 routines". */
 function contents(json: string): string {
   const { workouts, routines } = parseBackup(json)
@@ -188,7 +172,7 @@ function Backup() {
     setError('')
     setNotice('')
     try {
-      await exportFile()
+      await shareFile(await exportBackup(), backupFileName(), 'application/json')
     } catch (e) {
       console.error(e)
       setError('The backup could not be made. Try again.')
@@ -260,6 +244,39 @@ function Backup() {
       )}
       {/* Always present, so that screen readers announce the text when it appears. */}
       <p role="status">{notice && <span ref={scrollToMessage}>{notice}</span>}</p>
+    </section>
+  )
+}
+
+function Spreadsheet() {
+  const [message, setMessage] = useState('')
+
+  async function exportTapped() {
+    setMessage('')
+    try {
+      const workouts = await finishedWorkouts()
+      if (workouts.length === 0) return setMessage('There are no finished workouts to export yet.')
+      const csv = workoutsCsv(workouts, await db.exercises.toArray())
+      await shareFile(csv, `workouts-${dayValue(Date.now())}.csv`, 'text/csv')
+    } catch (e) {
+      console.error(e)
+      setMessage('The spreadsheet file could not be made. Try again.')
+    }
+  }
+
+  return (
+    <section className="group" aria-labelledby="sheet-title">
+      <h2 id="sheet-title" className="section-title">
+        Spreadsheet
+      </h2>
+      <p className="muted">
+        Every set you have done, one in each row, for Excel, Numbers or Google Sheets. The app cannot restore from this
+        file, so keep a backup too.
+      </p>
+      <button type="button" className="btn btn-block" onClick={exportTapped}>
+        Export CSV
+      </button>
+      <p role="status">{message && <span ref={scrollToMessage}>{message}</span>}</p>
     </section>
   )
 }

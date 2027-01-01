@@ -209,7 +209,7 @@ function Logger({
     })
   }
 
-  const finishNow = () => leave('/history', () => finish(workout.id))
+  const finishNow = () => leave(`/history/${workout.id}/summary`, () => finish(workout.id))
   const discard = () => leave('/workout', () => deleteWorkout(workout.id))
 
   // Not opened after a failed edit, because the picker would cover the message.

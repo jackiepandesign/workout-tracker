@@ -905,6 +905,112 @@ section.group,
   }
 }
 
+/* The summary of a workout */
+.summary-head {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+}
+
+.summary-head > .muted {
+  margin-top: var(--space-3);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4) var(--space-3);
+  margin: 0;
+}
+
+.metrics > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.metrics dt {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.metrics dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.metrics .num {
+  font-size: clamp(1.75rem, 9.5vw, 2.5rem);
+  font-variant-numeric: normal;
+  white-space: nowrap;
+}
+
+.metric-change {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.summary-hint {
+  font-size: 0.875rem;
+}
+
+.summary-hint:empty {
+  display: none;
+}
+
+section.summary-bests {
+  background: var(--best);
+  color: var(--on-best);
+  animation: arrive 0.6s var(--ease) 0.25s backwards;
+}
+
+.summary-bests :is(.section-title, .item-amount) {
+  color: inherit;
+}
+
+.summary-bests .items > li {
+  border-color: rgb(75 58 8 / 18%);
+}
+
+.summary-sets {
+  display: block;
+  font-size: 0.9375rem;
+}
+
+.summary-up {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.summary-level {
+  color: var(--muted);
+}
+
+.summary-muscles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary-muscles > li {
+  display: grid;
+  grid-template-columns: 5.25em 1fr 1.5em;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.summary-track > span {
+  display: block;
+}
+
+.summary-count {
+  font-weight: 600;
+  text-align: right;
+}
+
 @keyframes arrive {
   from {
     opacity: 0;

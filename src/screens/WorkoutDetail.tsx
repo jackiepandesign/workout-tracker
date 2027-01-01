@@ -76,6 +76,9 @@ export default function WorkoutDetail({ id }: { id: string }) {
         {duration && ` · ${duration}`}
       </p>
       {failed && <SaveError onDismiss={() => setFailed(false)} />}
+      <a className="btn btn-block" href={`#/history/${id}/summary`} onClick={ignoreDoubleTap}>
+        See summary
+      </a>
       {workout.exercises.map((exercise, i) => (
         <section key={exercise.id} className="card" aria-label={labels[i]}>
           <h2 className="card-title">

@@ -222,7 +222,7 @@ async function goOn(page: Page, before: Stored) {
   await logSet(page, 1, 'Bench press (2)')
   await settled(page)
   await button(page, 'Finish').click()
-  await expect(heading(page, 'History')).toBeVisible()
+  await expect(heading(page, /^Workout complete/)).toBeVisible()
   const after = await readStored(page)
   const active = activeOf(expected)
   expect(after.workouts.find((w) => w.id === active.id)).toEqual({
