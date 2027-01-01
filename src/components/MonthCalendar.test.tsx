@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { timeLabel } from '../domain/labels'
+import { useState } from 'react'
 import type { Workout } from '../types'
-import MonthCalendar from './MonthCalendar'
+import MonthCalendar, { CURRENT_MONTH } from './MonthCalendar'
 
 const at = (month: number, day: number, hour = 12, minute = 0) => new Date(2026, month - 1, day, hour, minute).getTime()
 const workout = (id: string, startedAt: number, name = `Workout ${id}`): Workout => ({
@@ -16,8 +17,12 @@ const workout = (id: string, startedAt: number, name = `Workout ${id}`): Workout
 
 // June 17, 2026 is a Wednesday.
 const TODAY = at(6, 17, 0)
+function Calendar(props: { workouts: Workout[]; today: number; firstDay: number }) {
+  const [view, setView] = useState(CURRENT_MONTH)
+  return <MonthCalendar {...props} view={view} onView={setView} />
+}
 const calendar = (workouts: Workout[], today = TODAY, firstDay = 1) => (
-  <MonthCalendar workouts={workouts} today={today} firstDay={firstDay} />
+  <Calendar workouts={workouts} today={today} firstDay={firstDay} />
 )
 const title = () => screen.getByRole('heading', { level: 2 }).textContent
 const previous = () => screen.getByRole('button', { name: 'Previous month' })
@@ -128,4 +133,22 @@ it('has every day once in a month when the clocks change', () => {
   expect(weeks().flat().filter(Boolean)).toEqual(Array.from({ length: 31 }, (_, i) => `${i + 1}`))
   expect(screen.getByRole('button', { name: 'Sunday, March 8, 2 workouts' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'Monday, March 9, 1 workout' })).toBeVisible()
+})
+
+it('keeps the month and the open day when the time zone changes', async () => {
+  vi.stubEnv('TZ', 'America/New_York')
+  const user = userEvent.setup()
+  const workouts = ['2026-04-16T10:00:00-04:00', '2026-04-16T12:00:00-04:00'].map((time, i) => workout(`${i}`, Date.parse(time)))
+  const { rerender } = render(calendar(workouts, at(6, 17, 0)))
+  await user.click(previous())
+  await user.click(previous())
+  await user.click(screen.getByRole('button', { name: /^Thursday, April 16/ }))
+
+  // To the west, where midnight in New York is still the day before.
+  vi.stubEnv('TZ', 'America/Los_Angeles')
+  rerender(calendar(workouts, at(6, 17, 0)))
+  expect(title()).toBe('April 2026')
+  // April 1, 2026 is a Wednesday.
+  expect(weeks()[0]).toEqual(['', '', '1', '2', '3', '4', '5'])
+  expect(screen.getByRole('list', { name: 'Thursday, April 16' })).toBeVisible()
 })

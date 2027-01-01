@@ -1259,17 +1259,6 @@ textarea {
   gap: var(--space-5);
 }
 
-/* Rows out of view are laid out when they are scrolled to, which keeps years of workouts quick. */
-.history-months .list > li {
-  content-visibility: auto;
-  contain-intrinsic-height: auto 100px;
-}
-
-/* Inside, as such a row cuts off what lies around it. */
-.history-months .list-item:focus-visible {
-  outline-offset: -3px;
-}
-
 .history-bests {
   color: var(--text);
   font-weight: 650;

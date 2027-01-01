@@ -9,7 +9,7 @@ import { useRoute } from './router'
 import ActiveWorkout from './screens/ActiveWorkout'
 import ExerciseDetail from './screens/ExerciseDetail'
 import ExercisesScreen from './screens/ExercisesScreen'
-import HistoryScreen from './screens/HistoryScreen'
+import HistoryScreen, { forgetHistoryView } from './screens/HistoryScreen'
 import RoutineEditor from './screens/RoutineEditor'
 import SettingsScreen from './screens/SettingsScreen'
 import WorkoutDetail from './screens/WorkoutDetail'
@@ -63,7 +63,9 @@ export default function App() {
 
   // A new screen starts at the top, not where the last one was scrolled to.
   useEffect(() => {
+    // History goes back to its place by itself, once its workouts are read.
     document.documentElement.scrollTop = 0
+    if (!id && section !== 'history') forgetHistoryView()
   }, [section, id])
 
   return (
@@ -82,7 +84,13 @@ export default function App() {
       {!hideTabs && (
         <nav className="tabbar" aria-label="Main">
           {TABS.map(({ id, label, icon }) => (
-            <a key={id} className="tab" href={`#/${id}`} aria-current={id === tab ? 'page' : undefined}>
+            <a
+              key={id}
+              className="tab"
+              href={`#/${id}`}
+              aria-current={id === tab ? 'page' : undefined}
+              onClick={forgetHistoryView}
+            >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 {icon}
               </svg>

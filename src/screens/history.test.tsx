@@ -152,6 +152,60 @@ describe('history list', () => {
     await waitFor(async () => expect(await row('c')).toHaveTextContent('1 new best'))
   })
 
+  it('shows the first rows of a long list at once and the rest after', async () => {
+    for (let i = 0; i < 45; i++) await put(`w${i}`, -i, [['squat', [set(100, 5)]]])
+    const counts = new Set<number>()
+    const observer = new MutationObserver(() => counts.add(document.querySelectorAll('.history-months li').length))
+    observer.observe(document.body, { childList: true, subtree: true })
+    await open('/history')
+    await screen.findByRole('link', { name: /^workout w44/i })
+    observer.disconnect()
+    expect([...counts].filter(Boolean)).toEqual([20, 45])
+  })
+
+  describe('coming back', () => {
+    const title = async () => (await screen.findByRole('region', { name: /^\w+ \d{4}$/ })).getAttribute('aria-labelledby')
+    const month = async () => document.getElementById((await title())!)!.textContent
+
+    async function leaveFromNovember() {
+      vi.useFakeTimers({ toFake: ['Date'], now: START + 9 * DAY })
+      await put('a', -40, [['squat', [set(100, 5)]]])
+      await put('b', -10, [['squat', [set(100, 5)]]])
+      await put('c', 0, [['squat', [set(100, 5)]]])
+      const user = await open('/history')
+      await user.click(await screen.findByRole('button', { name: 'Previous month' }))
+      expect(await month()).toBe('November 2026')
+      await user.click(screen.getByRole('link', { name: /^Saturday, November 21, 1 workout/ }))
+      await screen.findByRole('heading', { level: 1, name: 'Workout b' })
+      return user
+    }
+    afterEach(() => vi.useRealTimers())
+
+    it('from a workout shows the month that was open, also by way of an exercise', async () => {
+      const user = await leaveFromNovember()
+      await user.click(screen.getByRole('link', { name: 'Squat' }))
+      await screen.findByRole('heading', { level: 1, name: 'Squat' })
+      await user.click(await screen.findByRole('link', { name: /Nov 21/ }))
+      await user.click(await screen.findByRole('link', { name: 'All workouts' }))
+      expect(await month()).toBe('November 2026')
+    })
+
+    it('by the tab bar shows the current month', async () => {
+      const user = await leaveFromNovember()
+      await user.click(screen.getByRole('link', { name: 'History' }))
+      expect(await month()).toBe('December 2026')
+    })
+
+    it('from a workout opened elsewhere shows the current month', async () => {
+      const user = await leaveFromNovember()
+      await user.click(screen.getByRole('link', { name: 'Workout' }))
+      await screen.findByRole('heading', { level: 1, name: 'Workout' })
+      window.location.hash = '/history/c'
+      await user.click(await screen.findByRole('link', { name: 'All workouts' }))
+      expect(await month()).toBe('December 2026')
+    })
+  })
+
   it('keeps showing workouts whose exercises are missing', async () => {
     await put('a', 0, [['gone', [set(100, 5)]]])
     await put('b', 1, [['gone', [set(110, 5)]]])

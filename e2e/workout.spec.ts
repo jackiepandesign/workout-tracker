@@ -165,8 +165,8 @@ async function restore(page: Page, json: string) {
 }
 
 /**
- * No sideways scrolling, and every visible control at least 48 px high and wide. Seven days in a row may be as narrow
- * as the page makes them, at 44 px or more.
+ * No sideways scrolling, and every visible control at least 48 px high and wide. Only the days of the calendar may be
+ * 44 px wide, and only where seven of 48 px do not fit.
  */
 async function expectPhoneLayout(page: Page, name: string) {
   const problems = await page.evaluate(() => {
@@ -181,9 +181,9 @@ async function expectPhoneLayout(page: Page, name: string) {
     for (const control of document.querySelectorAll<HTMLElement>(controls)) {
       if (!control.checkVisibility()) continue
       const { width, height } = control.getBoundingClientRect()
-      const least = control.matches('.month .day') ? 44 : 48
+      const leastWidth = root.clientWidth < 7 * 48 && control.matches('.month .day') ? 44 : 48
       // Rounding can leave a hair less.
-      if (Math.min(width, height) < least - 0.1) {
+      if (width < leastWidth - 0.1 || height < 47.9) {
         const label = control.getAttribute('aria-label') ?? control.textContent
         found.push(`${control.tagName} "${label}" is ${width} × ${height}`)
       }
@@ -398,6 +398,41 @@ for (const [width, height] of [
     await expect(page).toHaveURL(/#\/history\/done-0$/)
   })
 }
+
+test('goes back from a workout to the month and the place in the list', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  const daily = Array.from({ length: 300 }, (_, i): [number, number] => [new Date(2026, 5, 17 - i, 7).getTime(), 1])
+  // Names of one to three lines, so that the rows differ in height.
+  const long = JSON.parse(plan(1, daily))
+  long.workouts.forEach((w: { name: string }, i: number) => (w.name = `Day ${i} ${'and more '.repeat((i % 3) * 6)}`))
+  await restore(page, JSON.stringify(long))
+  await tab(page, 'History').click()
+  await button(page, 'Previous month').tap()
+  await expect(page.getByRole('region', { name: 'May 2026' })).toBeVisible()
+
+  const row = page.getByRole('link', { name: /^Day 220 / })
+  const backs = [() => page.getByRole('link', { name: 'All workouts' }).click(), () => page.goBack()]
+  for (const [i, back] of backs.entries()) {
+    await row.evaluate((el, i) => el.scrollIntoView({ block: i === 0 ? 'center' : 'end' }), i)
+    // Clear of the tab bar.
+    await page.mouse.wheel(0, 150)
+    await settled(page)
+    const { y } = await box(row)
+    await row.click()
+    await expect(heading(page, 'All workouts')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'All workouts' })).toBeInViewport()
+    await back()
+    await expect(row).toBeInViewport()
+    await settled(page)
+    expect(Math.abs((await box(row)).y - y)).toBeLessThan(2)
+    await expect(page.getByRole('region', { name: 'May 2026' })).toHaveCount(1)
+  }
+
+  await row.click()
+  await tab(page, 'History').click()
+  await expect(page.getByRole('region', { name: 'June 2026' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0)
+})
 
 test('marks worked days also in forced colors', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' })

@@ -1,14 +1,32 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
 import { midnight, monthStart, weekStart } from '../domain/coach'
 import { dayLabel, monthLabel, plural, timeLabel, weekdayLabel } from '../domain/labels'
 import type { Workout } from '../types'
 import { ignoreDoubleTap } from './doubleTap'
+
+/** By the calendar and not as a moment, which would be another day after a change of time zone. */
+export interface CalendarView {
+  /** The month as Date has it, from 0. Null is the current one, whichever that is by now. */
+  month: { year: number; month: number } | null
+  /** The day whose workouts are listed, as in dayKey. */
+  openDay: string | null
+}
+
+export const CURRENT_MONTH: CalendarView = { month: null, openDay: null }
+
+/** "2026-5-17" for June 17. */
+function dayKey(time: number): string {
+  const date = new Date(time)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
 
 /** One month at a time. A day with one workout opens it; a day with several lists them below its week. */
 export default function MonthCalendar({
   workouts,
   today,
   firstDay,
+  view,
+  onView,
 }: {
   /** The ones that count, in any order. */
   workouts: Workout[]
@@ -16,12 +34,11 @@ export default function MonthCalendar({
   today: number
   /** 0 for Sunday to 6 for Saturday. */
   firstDay: number
+  view: CalendarView
+  onView: (view: CalendarView) => void
 }) {
   const titleId = useId()
   const dayListId = useId()
-  // Null is the current month, whichever that is by now.
-  const [chosen, setChosen] = useState<number | null>(null)
-  const [openDay, setOpenDay] = useState<number | null>(null)
 
   /** By local midnight, earliest first. Again when today changes, as it does with the time zone. */
   const byDay = useMemo(() => {
@@ -38,6 +55,7 @@ export default function MonthCalendar({
   const current = monthStart(today)
   const [earliest = today] = byDay.keys()
   const first = Math.min(monthStart(earliest), current)
+  const chosen = view.month && new Date(view.month.year, view.month.month, 1).getTime()
   const month = Math.min(Math.max(chosen ?? current, first), current)
   const nextMonth = monthStart(month, 1)
 
@@ -51,8 +69,11 @@ export default function MonthCalendar({
 
   function move(months: number) {
     const to = monthStart(month, months)
-    setChosen(to === current ? null : to)
-    setOpenDay(null)
+    const date = new Date(to)
+    onView({
+      month: to === current ? null : { year: date.getFullYear(), month: date.getMonth() },
+      openDay: null,
+    })
   }
 
   const arrow = (label: string, path: string, months: number, atEnd: boolean) => (
@@ -73,6 +94,7 @@ export default function MonthCalendar({
   function dayCell(day: number) {
     if (!inMonth(day)) return <td key={day} />
     const isToday = day === today
+    const isOpen = dayKey(day) === view.openDay
     const ofDay = byDay.get(day) ?? []
     const name = `${dayLabel(day)}${isToday ? ', today' : ''}, ${plural(ofDay.length, 'workout', 'workouts')}`
     const number = <span className="day-number">{new Date(day).getDate()}</span>
@@ -94,11 +116,11 @@ export default function MonthCalendar({
             type="button"
             className="day day-done"
             aria-label={name}
-            aria-expanded={day === openDay}
-            aria-controls={day === openDay ? dayListId : undefined}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? dayListId : undefined}
             onClick={(event) => {
               ignoreDoubleTap(event)
-              setOpenDay(day === openDay ? null : day)
+              onView({ ...view, openDay: isOpen ? null : dayKey(day) })
             }}
           >
             {number}
@@ -113,7 +135,7 @@ export default function MonthCalendar({
     const ofDay = byDay.get(day) ?? []
     return (
       ofDay.length > 1 && (
-        <tr>
+        <tr key={day}>
           <td colSpan={7} className="day-workouts">
             <ul id={dayListId} className="list" aria-label={dayLabel(day)}>
               {ofDay.map(({ id, name, startedAt, finishedAt }) => (
@@ -157,7 +179,7 @@ export default function MonthCalendar({
         {weeks.map((week) => (
           <tbody key={week[0]}>
             <tr>{week.map(dayCell)}</tr>
-            {openDay !== null && week.includes(openDay) && inMonth(openDay) && dayList(openDay)}
+            {week.filter((day) => inMonth(day) && dayKey(day) === view.openDay).map(dayList)}
           </tbody>
         ))}
       </table>
