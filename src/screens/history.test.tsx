@@ -5,6 +5,7 @@ import ProgressChart from '../components/ProgressChart'
 import { db } from '../data/db'
 import { ensureSeeded, saveSettings } from '../data/store'
 import { dateLabel, timeLabel } from '../domain/labels'
+import { answerable } from '../test/answerable'
 import type { SetEntry, Unit } from '../types'
 
 const DAY = 86_400_000
@@ -154,11 +155,11 @@ describe('workout detail', () => {
     const user = await open('/history/b')
 
     await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
-    await user.click(screen.getByRole('button', { name: 'Keep workout' }))
+    await user.click(await answerable('Keep workout'))
     expect(await db.workouts.get('b')).toBeDefined()
 
     await user.click(screen.getByRole('button', { name: 'Delete workout' }))
-    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    await user.click(await answerable('Yes, delete'))
     expect(await screen.findByRole('link', { name: /workout a/i })).toBeVisible()
     expect(screen.queryByRole('link', { name: /workout b/i })).not.toBeInTheDocument()
     expect(await db.workouts.get('b')).toBeUndefined()
@@ -174,7 +175,7 @@ describe('workout detail', () => {
     vi.spyOn(db.workouts, 'delete').mockRejectedValueOnce(new Error('full'))
 
     await user.click(await screen.findByRole('button', { name: 'Delete workout' }))
-    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    await user.click(await answerable('Yes, delete'))
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not be saved/i)
     expect(screen.getByRole('heading', { level: 1, name: 'Workout b' })).toBeVisible()
   })

@@ -222,17 +222,14 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
       {saved &&
         (confirming ? (
-          <div className="card" role="group" aria-labelledby="delete-question">
-            <p id="delete-question">Delete {saved.name}? Past workouts are kept.</p>
-            <div className="actions">
-              <button type="button" className="btn" autoFocus onClick={() => setConfirming(false)}>
-                Keep routine
-              </button>
-              <button type="button" className="btn btn-danger" onClick={remove}>
-                Yes, delete
-              </button>
-            </div>
-          </div>
+          <Question
+            text={`Delete ${saved.name}? Past workouts are kept.`}
+            confirm="Yes, delete"
+            cancel="Keep routine"
+            danger
+            onConfirm={remove}
+            onCancel={() => setConfirming(false)}
+          />
         ) : (
           <button type="button" className="btn btn-danger btn-block" onClick={() => setConfirming(true)}>
             Delete routine

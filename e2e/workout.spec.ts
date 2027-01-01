@@ -25,10 +25,19 @@ async function startWith(page: Page, exercise: string) {
   await expect(heading(page, exercise)).toBeVisible()
 }
 
+/** A question ignores taps just after it has come up, and so does the place of an answer after a tap on it. */
+const settled = (page: Page) => page.waitForTimeout(600)
+
+async function answer(page: Page, name: string) {
+  await expect(button(page, name)).toBeVisible()
+  await settled(page)
+  await button(page, name).click()
+}
+
 /** Finishes a workout that still has sets left to do. */
 async function finish(page: Page) {
   await button(page, 'Finish').click()
-  await button(page, 'Finish workout').click()
+  await answer(page, 'Finish workout')
   await expect(heading(page, 'History')).toBeVisible()
 }
 
@@ -125,7 +134,7 @@ async function chooseBackup(page: Page, json: string) {
 async function restore(page: Page, json: string) {
   await page.goto('./#/settings')
   await chooseBackup(page, json)
-  await button(page, 'Replace everything').click()
+  await answer(page, 'Replace everything')
   await expect(page.getByText('Backup restored.')).toBeVisible()
 }
 
@@ -250,7 +259,7 @@ test('asks before the browser goes back from a changed routine', async ({ page }
   await page.getByRole('link', { name: 'New routine' }).click()
   await field(page, 'Routine name').fill('Push day')
   await page.evaluate(() => history.back())
-  await button(page, 'Keep editing').click()
+  await answer(page, 'Keep editing')
   await expect(field(page, 'Routine name')).toHaveValue('Push day')
   expect(page.url()).toMatch(/#\/routine\/new$/)
 
@@ -262,7 +271,7 @@ test('asks before the browser goes back from a changed routine', async ({ page }
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page).toHaveURL(/#\/routine\/new$/)
   }
-  await button(page, 'Discard').click()
+  await answer(page, 'Discard')
   await expect(heading(page, 'Workout')).toBeVisible()
   await expect(page).toHaveURL(/#\/workout$|\/$/)
 })
@@ -479,7 +488,7 @@ test('restores an exported backup', async ({ page, browser }) => {
   await otherPhone.goto('./#/settings')
   await otherPhone.getByLabel('Backup file').setInputFiles(await download.path())
   await expect(otherPhone.getByText(/^This backup holds 1 workout and 0 routines\./)).toBeVisible()
-  await button(otherPhone, 'Replace everything').click()
+  await answer(otherPhone, 'Replace everything')
   await expect(otherPhone.getByText('Backup restored.')).toBeVisible()
   await tab(otherPhone, 'History').click()
   await otherPhone.getByRole('link', { name: /1 set/ }).click()
@@ -509,7 +518,7 @@ for (const width of [320, 390]) {
       await chooseBackup(page, madeUpBackup())
       await expect(button(page, 'Replace everything')).toBeVisible()
       await check('settings, restore question')
-      await button(page, 'Replace everything').click()
+      await answer(page, 'Replace everything')
       await expect(page.getByText('Backup restored.')).toBeVisible()
       await check('settings, restored')
 
@@ -525,7 +534,7 @@ for (const width of [320, 390]) {
       await page.getByRole('link', { name: 'Back' }).click()
       await expect(button(page, 'Keep editing')).toBeVisible()
       await check('routine, discard question')
-      await button(page, 'Keep editing').click()
+      await answer(page, 'Keep editing')
       await button(page, 'Delete routine').click()
       await check('routine, delete question')
       await button(page, 'Add exercise').click()
@@ -537,7 +546,7 @@ for (const width of [320, 390]) {
       await button(page, 'Cancel').click()
       await button(page, 'Close').click()
       await page.getByRole('link', { name: 'Back' }).click()
-      await button(page, 'Discard').click()
+      await answer(page, 'Discard')
       await page.goto('./#/routine/new')
       await expect(heading(page, 'New routine')).toBeVisible()
       await button(page, 'Save routine').click()
@@ -587,14 +596,14 @@ for (const width of [320, 390]) {
       await button(page, `Remove ${LONG_NAME} set 1`).click()
       await expect(button(page, 'Keep set')).toBeVisible()
       await check('logging, remove set question')
-      await button(page, 'Keep set').click()
+      await answer(page, 'Keep set')
       await button(page, `Remove ${LONG_NAME}`).click()
       await expect(button(page, 'Yes, remove')).toBeVisible()
       await check('logging, remove question')
-      await button(page, 'Keep exercise').click()
+      await answer(page, 'Keep exercise')
       await button(page, 'Discard workout').click()
       await check('logging, discard question')
-      await button(page, 'Keep going').click()
+      await answer(page, 'Keep going')
       await button(page, 'Finish').click()
       await expect(button(page, 'Finish workout')).toBeVisible()
       await check('logging, finish question')
@@ -634,3 +643,53 @@ test('keeps clear of the notch and the home indicator', async ({ page, context }
   await button(page, 'Add exercise').click()
   expect((await box(button(page, 'Close'))).y).toBeGreaterThanOrEqual(top)
 })
+
+for (const gap of [120, 250]) {
+  test.describe(`a double tap, ${gap} ms apart,`, () => {
+    async function doubleTap(page: Page, x: number, y: number) {
+      for (const pause of [gap, 700]) {
+        await page.touchscreen.tap(x, y)
+        await page.waitForTimeout(pause)
+      }
+    }
+
+    for (const [path, opener, keep] of [
+      ['history/finished-3', 'Delete workout', 'Keep workout'],
+      ['routine/upper', 'Delete routine', 'Keep routine'],
+      ['workout/active', 'Discard workout', 'Keep going'],
+      // One set of the made-up workout is done, four are not.
+      ['workout/active', 'Finish', 'Keep going'],
+      ['workout/active', 'Remove Squat', 'Keep exercise'],
+    ]) {
+      test(`on ${opener} only asks`, async ({ page }) => {
+        // With a short name, the question about an exercise has an answer where its button was.
+        await restore(page, madeUpBackup(599).replaceAll(LONG_NAME, 'Squat'))
+        // Every place on the button, because an answer comes up under only a part of it.
+        for (const [across, down] of [0.25, 0.5, 0.75].flatMap((x) => [0.05, 0.5, 0.95].map((y) => [x, y]))) {
+          await page.goto('./#/exercises')
+          await expect(heading(page, 'Exercises')).toBeVisible()
+          await page.goto(`./#/${path}`)
+          await button(page, opener).scrollIntoViewIfNeeded()
+          const { x, y, width, height } = await box(button(page, opener))
+          await doubleTap(page, x + width * across, y + height * down)
+          await expect(button(page, keep), `${across} across, ${down} down`).toBeVisible()
+        }
+        await button(page, keep).tap()
+        await expect(button(page, opener)).toBeVisible()
+      })
+    }
+
+    test('on an answer does nothing to what comes under it', async ({ page }) => {
+      await restore(page, madeUpBackup(599))
+      await page.goto('./#/workout/active')
+      await button(page, 'Discard workout').click()
+      const keep = button(page, 'Keep going')
+      await expect(keep).toBeVisible()
+      await settled(page)
+      const { x, y, width, height } = await box(keep)
+      await doubleTap(page, x + width / 2, y + height / 2)
+      // Discard workout is there now, and the second tap would have asked again.
+      await expect(button(page, 'Discard workout')).toBeVisible()
+    })
+  })
+}

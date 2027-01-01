@@ -1,4 +1,7 @@
-/** An in-page confirmation that takes the place of the button that asked for it. */
+import { useLayoutEffect, useRef, type MouseEvent } from 'react'
+import { DOUBLE_TAP_MS, ignoreDoubleTap } from './doubleTap'
+
+/** An in-page confirmation that takes the place of the button that asked for it. A double tap on an answer acts once. */
 export default function Question({
   text,
   confirm,
@@ -14,14 +17,27 @@ export default function Question({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  // It comes up where the button that opened it was, and the second tap of a double tap must not answer it.
+  const shownAt = useRef(Infinity)
+  useLayoutEffect(() => {
+    shownAt.current = performance.now()
+  }, [])
+  const ignoreEarlyTap = (event: MouseEvent) => {
+    if (performance.now() - shownAt.current <= DOUBLE_TAP_MS) event.stopPropagation()
+  }
+  const answer = (act: () => void) => (event: MouseEvent) => {
+    ignoreDoubleTap(event)
+    act()
+  }
+
   return (
-    <div className="card" role="group" aria-label={text}>
+    <div className="card" role="group" aria-label={text} onClickCapture={ignoreEarlyTap}>
       <p>{text}</p>
       <div className="actions">
-        <button type="button" className="btn" autoFocus onClick={onCancel}>
+        <button type="button" className="btn" autoFocus onClick={answer(onCancel)}>
           {cancel}
         </button>
-        <button type="button" className={danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={onConfirm}>
+        <button type="button" className={danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={answer(onConfirm)}>
           {confirm}
         </button>
       </div>
