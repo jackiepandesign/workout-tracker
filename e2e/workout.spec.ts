@@ -1,17 +1,23 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import {
+  answer,
+  button,
+  collectErrors,
+  doneButton,
+  doneLine,
+  field,
+  heading,
+  logSet,
+  newVersionWaits,
+  restTimer,
+  returnToApp,
+  serviceWorkerReady,
+  settled,
+  tab,
+  type,
+  updateMessage,
+} from './helpers'
 import { serveSubfolder } from './server'
-
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
-const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name })
-const restTimer = (page: Page) => page.getByRole('region', { name: 'Rest timer' })
-const updateMessage = (page: Page) => page.getByText('A new version is ready.')
-
-async function type(page: Page, name: string, value: string) {
-  await field(page, name).fill(value)
-  await field(page, name).press('Enter')
-}
 
 async function pickExercise(page: Page, opener: string, exercise: string) {
   await button(page, opener).click()
@@ -25,27 +31,6 @@ async function startWith(page: Page, exercise: string) {
   await settled(page)
   await pickExercise(page, 'Add exercise', exercise)
   await expect(heading(page, exercise)).toBeVisible()
-}
-
-// The button at the bottom ignores taps for half a second after it has changed, and so does the whole screen after
-// moving on by itself.
-const settled = (page: Page) => page.waitForTimeout(600)
-
-const doneButton = (page: Page, set: number, exercise: string) => button(page, `Done · set ${set}, ${exercise}`)
-const doneLine = (page: Page, set: number) => button(page, new RegExp(`^Set ${set}, done: `))
-
-/** Marks the set that is open done. */
-async function logSet(page: Page, set: number, exercise: string) {
-  await settled(page)
-  await doneButton(page, set, exercise).click()
-  await expect(doneButton(page, set, exercise)).toBeHidden()
-}
-
-/** Answers a question, which ignores taps just after it has come up. */
-async function answer(page: Page, name: string) {
-  await expect(button(page, name)).toBeVisible()
-  await settled(page)
-  await button(page, name).click()
 }
 
 async function openList(page: Page) {
@@ -62,25 +47,6 @@ async function finish(page: Page) {
   await button(page, 'Finish').click()
   await answer(page, 'Finish workout')
   await expect(heading(page, 'History')).toBeVisible()
-}
-
-const serviceWorkerReady = (page: Page) =>
-  page.evaluate(async () => {
-    const { active } = await navigator.serviceWorker.ready
-    if (active!.state === 'activated') return
-    await new Promise((done) => active!.addEventListener('statechange', done, { once: true }))
-  })
-
-/** What the browser reports when the app comes back from the background. */
-const returnToApp = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  return errors
 }
 
 // Made-up data with long texts, so that the layout is tested at its fullest.
@@ -724,9 +690,10 @@ test.describe('a new version', () => {
 
   test('is not offered while a routine is being edited, which a reload would lose', async ({ page }) => {
     await page.goto(`${server.url}#/routine/new`)
+    await page.reload()
     server.publishNewVersion()
     await returnToApp(page)
-    await page.waitForFunction(async () => (await navigator.serviceWorker.ready).waiting)
+    await newVersionWaits(page)
     await expect(updateMessage(page)).toBeHidden()
     await page.getByRole('link', { name: 'Back' }).click()
     await expect(updateMessage(page)).toBeVisible()
@@ -738,10 +705,11 @@ test.describe('a new version', () => {
     await answer(page, 'Replace everything')
     await expect(page.getByText('Backup restored.')).toBeVisible()
     await page.goto(`${server.url}#/history/finished-3/edit`)
+    await page.reload()
     await expect(heading(page, 'Edit workout')).toBeVisible()
     server.publishNewVersion()
     await returnToApp(page)
-    await page.waitForFunction(async () => (await navigator.serviceWorker.ready).waiting)
+    await newVersionWaits(page)
     await expect(updateMessage(page)).toBeHidden()
     await page.getByRole('link', { name: 'Back' }).click()
     await expect(updateMessage(page)).toBeVisible()
