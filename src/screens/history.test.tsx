@@ -391,7 +391,7 @@ describe('exercise detail', () => {
 
   it('says there are no workouts yet, without a chart', async () => {
     await open('/exercise/bench-press')
-    expect(await screen.findByText('No workouts yet')).toBeVisible()
+    expect(await screen.findByText('No workouts yet.')).toBeVisible()
     expect(chart()).not.toBeInTheDocument()
   })
 

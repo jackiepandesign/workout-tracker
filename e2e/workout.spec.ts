@@ -576,6 +576,30 @@ test('works with the network off', async ({ page, context }) => {
   expect(errors).toEqual([])
 })
 
+test('opens every screen with the network off', async ({ page, context }) => {
+  await restore(page, madeUpBackup(599))
+  await serviceWorkerReady(page)
+  const errors = collectErrors(page)
+  await context.setOffline(true)
+  for (const [path, shown] of [
+    ['workout', page.getByRole('link', { name: /^Resume Upper/ })],
+    ['workout/active', doneButton(page, 2, LONG_NAME)],
+    ['routine/new', heading(page, 'New routine')],
+    ['routine/upper', heading(page, 'Edit routine')],
+    ['history', heading(page, 'Sets per muscle')],
+    ['history/finished-0', button(page, 'Delete workout')],
+    ['history/finished-0/edit', heading(page, 'Edit workout')],
+    ['exercises', page.getByRole('link', { name: LONG_NAME })],
+    ['exercise/long', heading(page, 'Recent sessions')],
+    ['settings', button(page, 'Export backup')],
+  ] as const) {
+    await page.goto(`./#/${path}`)
+    await page.reload()
+    await expect(shown, path).toBeVisible()
+  }
+  expect(errors).toEqual([])
+})
+
 test('works from a subfolder, also after its server has gone', async ({ page }) => {
   const server = await serveSubfolder()
   try {
@@ -893,6 +917,17 @@ for (const width of [320, 390]) {
       await expect(page.getByRole('checkbox', { name: 'Timed' })).toBeVisible()
       await check('exercises, new exercise')
 
+      // Made to fail, as when the phone cannot read its storage.
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.get = IDBObjectStore.prototype.getAll = () => {
+          throw new Error('made up')
+        }
+      })
+      await page.goto('./#/routine/upper')
+      await expect(button(page, 'Try again')).toBeVisible()
+      await check('could not be loaded')
+      await page.reload()
+
       for (const path of ['routine', 'history', 'exercise']) {
         await page.goto(`./#/${path}/missing`)
         await expect(page.getByText(/not found\.$/)).toBeVisible()
@@ -1044,6 +1079,110 @@ for (const [width, height] of [
     await expect(button(page, /^Set 2, done: .* × 9$/)).toBeVisible()
     await reportHeight(height)
     await expect(doneButton(page, 3, LONG_NAME)).toBeInViewport({ ratio: 1 })
+  })
+}
+
+test('shows what became of a backup above the tabs on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('./#/settings')
+  const clearOfTabs = async (message: Locator) => {
+    await expect(message).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(async () => {
+        const { y, height } = await box(message)
+        return y + height - (await box(page.getByRole('navigation'))).y
+      })
+      .toBeLessThanOrEqual(0)
+  }
+  // As far as it takes to reach the button.
+  const restoreButton = button(page, 'Restore from backup')
+  const { y, height } = await box(restoreButton)
+  const tabs = await box(page.getByRole('navigation'))
+  await page.evaluate((by) => window.scrollBy(0, by), y + height - tabs.y)
+  await page.getByLabel('Backup file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('not a backup'),
+  })
+  await clearOfTabs(page.getByRole('alert'))
+  await restore(page, madeUpBackup())
+  await clearOfTabs(page.getByText('Backup restored.'))
+})
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+]) {
+  test(`logs a whole routine with Done alone at ${width} × ${height}`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize({ width, height })
+    const backup = JSON.parse(madeUpBackup())
+    const routine = [
+      { exerciseId: 'press', name: 'Incline bench press', sets: 4, note: 'Close grip' },
+      { exerciseId: 'row', name: 'Barbell row', sets: 4 },
+      { exerciseId: 'plank', name: 'Plank', sets: 2 },
+    ]
+    backup.exercises = routine.map(({ exerciseId, name }) => ({
+      id: exerciseId,
+      name,
+      muscle: 'Chest',
+      custom: false,
+      ...(exerciseId === 'plank' && { timed: true }),
+    }))
+    backup.routines = [
+      {
+        id: 'day-1',
+        name: 'Day 1',
+        items: routine.map(({ exerciseId, sets, note }) => ({ exerciseId, targetSets: sets, ...(note && { note }) })),
+      },
+    ]
+    // Done before, so that the line with last time and the advice take their space.
+    backup.workouts = backup.workouts.slice(-1).map((workout: object) => ({
+      ...workout,
+      name: 'Day 1',
+      routineId: 'day-1',
+      exercises: routine.map(({ exerciseId, sets, note }) => ({
+        id: exerciseId,
+        exerciseId,
+        ...(note && { note }),
+        sets: Array.from({ length: sets }, (_, i) => ({
+          id: `${exerciseId}-${i}`,
+          weight: exerciseId === 'plank' ? 0 : 135,
+          unit: 'lb',
+          reps: exerciseId === 'plank' ? 0 : 12,
+          ...(exerciseId === 'plank' && { seconds: 60 }),
+          done: true,
+        })),
+      })),
+    }))
+    await restore(page, JSON.stringify(backup))
+    await tab(page, 'Workout').click()
+    await button(page, 'Start Day 1').click()
+
+    for (const [i, { name, sets }] of routine.entries()) {
+      for (let set = 1; set <= sets; set++) {
+        const done = doneButton(page, set, name)
+        await expect(done).toBeInViewport({ ratio: 1 })
+        const open = page.getByRole('group', { name: `${name} set ${set}` })
+        await expect(open).toBeInViewport({ ratio: 1 })
+        const resting = i > 0 || set > 1
+        if (resting) await expect(restTimer(page)).toBeVisible()
+        const end = (await box(resting ? restTimer(page) : done)).y
+        const openBox = await box(open)
+        expect(openBox.y + openBox.height).toBeLessThanOrEqual(end)
+        if (height === 844) {
+          // Nothing of the exercise is out of view, nor was it scrolled there.
+          expect(await page.evaluate(() => window.scrollY)).toBe(0)
+          const addSet = await box(button(page, `Add set to ${name}`))
+          expect(addSet.y + addSet.height).toBeLessThanOrEqual(end)
+        }
+        await logSet(page, set, name)
+      }
+    }
+    await settled(page)
+    await button(page, 'Finish').click()
+    await expect(page).toHaveURL(/#\/history$/)
+    await expect(page.getByText(/ · 10 sets/)).toHaveCount(2)
   })
 }
 

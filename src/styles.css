@@ -945,7 +945,7 @@ textarea {
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
 }
 
-.stepper > .btn:last-child {
+.stepper > .btn:last-of-type {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
@@ -1334,6 +1334,9 @@ textarea {
   display: flex;
   align-items: center;
   min-height: var(--tap);
+  /* Takes no more space than a title without a link. */
+  margin-block: calc((1.25em - var(--tap)) / 2);
+  text-decoration: none;
 }
 
 .set-list {

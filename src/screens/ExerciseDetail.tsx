@@ -45,7 +45,7 @@ export default function ExerciseDetail({ id }: { id: string }) {
       <p className="muted">{exercise.muscle}</p>
 
       {!best ? (
-        <p className="muted">No workouts yet</p>
+        <p className="muted">No workouts yet.</p>
       ) : (
         <>
           <section className="card" aria-labelledby="best-title">

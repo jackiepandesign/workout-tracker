@@ -165,6 +165,12 @@ function contents(json: string): string {
   return `${plural(workouts.length, 'workout', 'workouts')} and ${plural(routines.length, 'routine', 'routines')}`
 }
 
+/** The message comes up below the button, where the tabs may cover it. */
+function scrollToMessage(message: HTMLElement | null) {
+  // jsdom has no scrollIntoView.
+  message?.scrollIntoView?.({ block: 'nearest' })
+}
+
 function Backup() {
   const picker = useRef<HTMLInputElement>(null)
   // A file that passed the checks and waits for the user to confirm.
@@ -247,12 +253,13 @@ function Backup() {
       )}
       <input ref={picker} type="file" accept={ACCEPT} aria-label="Backup file" hidden onChange={choose} />
       {error && (
-        <p className="error" role="alert">
+        // The key, so that it also scrolls to a message that takes the place of another.
+        <p key={error} ref={scrollToMessage} className="error" role="alert">
           {error}
         </p>
       )}
       {/* Always present, so that screen readers announce the text when it appears. */}
-      <p role="status">{notice}</p>
+      <p role="status">{notice && <span ref={scrollToMessage}>{notice}</span>}</p>
     </section>
   )
 }
