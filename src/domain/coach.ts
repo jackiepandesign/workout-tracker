@@ -1,5 +1,5 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
-import { compareSets, measureOf, sessions, topSet } from './stats'
+import { compareSets, measureOf, topSet } from './stats'
 import { convert, realWeight, SECONDS_STEP, step, WEIGHT_STEP } from './units'
 import { countSets, MAX_SECONDS, nameKey } from './workout'
 
@@ -23,19 +23,40 @@ function usualReps(sets: SetEntry[]): number {
   return Math.max(1, reps)
 }
 
+const heaviestSet = (sets: SetEntry[]) => sets.reduce((a, b) => (realWeight(b) > realWeight(a) ? b : a))
+
+/** The sets at the working weight, which is the heaviest of the session. */
+function workingSets(sets: SetEntry[]): SetEntry[] {
+  const weight = realWeight(heaviestSet(sets))
+  return sets.filter((s) => realWeight(s) === weight)
+}
+
+/**
+ * The target when the routine has none: the usual reps in the first of the latest sessions in a row at one working
+ * weight. Not in the last session, where following the advice to do more reps would raise the target each time.
+ */
+function targetFromHistory(history: { sets: SetEntry[] }[]): number {
+  const working = history.map(({ sets }) => workingSets(sets))
+  const weight = realWeight(working[working.length - 1][0])
+  const lastOther = working.findLastIndex(([set]) => realWeight(set) !== weight)
+  return usualReps(working[lastOther + 1])
+}
+
 /** Whether one step is more than 10% of the weight. The margin keeps rounding errors from tipping exactly 10% over. */
 const isLargeStep = (unit: Unit, heaviest: SetEntry) =>
   realWeight({ weight: WEIGHT_STEP[unit], unit }) * 10 > realWeight(heaviest) * (1 + 1e-9)
 
-/** Advice from the last session of an exercise; null without one, or when it is too long ago. */
+/** Advice from the sessions of an exercise, oldest first. Null without any, or when the last is too long ago. */
 export function advise(
-  last: { date: number; sets: SetEntry[] } | undefined,
+  history: { date: number; sets: SetEntry[] }[],
   targetReps: number | undefined,
   timed: boolean,
   unit: Unit,
   now: number,
 ): Advice | null {
-  if (!last || last.sets.length === 0 || now - last.date > LONGEST_BREAK_MS) return null
+  const logged = history.filter((session) => session.sets.length > 0)
+  const last = logged.at(-1)
+  if (!last || now - last.date > LONGEST_BREAK_MS) return null
   const { sets } = last
 
   if (timed) {
@@ -45,15 +66,15 @@ export function advise(
     return { kind: 'time', seconds: allMatch ? Math.min(longest + SECONDS_STEP, MAX_SECONDS) : longest }
   }
 
-  const target = targetReps ?? usualReps(sets)
-  const heaviest = sets.reduce((a, b) => (realWeight(b) > realWeight(a) ? b : a))
-  const working = sets.filter((s) => realWeight(s) === realWeight(heaviest))
+  const target = targetReps ?? targetFromHistory(logged)
+  const working = workingSets(sets)
+  const heaviest = working[0]
   const weight = convert(heaviest.weight, heaviest.unit, unit)
   const allReach = (reps: number) => working.every((s) => s.reps >= reps)
 
   if (heaviest.weight === 0) {
     return allReach(target)
-      ? { kind: 'reps', weight, unit, reps: target + REPS_WITHOUT_WEIGHT }
+      ? { kind: 'reps', weight, unit, reps: Math.min(...working.map((s) => s.reps)) + REPS_WITHOUT_WEIGHT }
       : { kind: 'hold', weight, unit, reps: target }
   }
   if (working.length < 2 || !allReach(target)) return { kind: 'hold', weight, unit, reps: target }
@@ -87,9 +108,16 @@ export function nextRoutine(routines: Routine[], workouts: Workout[]): Routine |
   return sorted[0]
 }
 
-/** Whether the set is better than every set of the exercise in the earlier workouts. False if there are none. */
+/**
+ * Whether the set is better than every done set of the exercise in the workouts given. False if there are none.
+ * The caller passes the finished workouts and the one the set is in, whatever its status, with that set itself left
+ * out. Otherwise an equal set later in the same workout would count as a new best again.
+ */
 export function beatsBest(set: SetEntry, earlier: Workout[], exerciseId: string, timed: boolean): boolean {
-  const sets = sessions(earlier, exerciseId).flatMap((session) => session.sets)
+  const sets = earlier
+    .flatMap((w) => w.exercises)
+    .filter((e) => e.exerciseId === exerciseId)
+    .flatMap((e) => e.sets.filter((s) => s.done))
   if (sets.length === 0) return false
   // The set counts too: the first one with weight beats any number of reps without.
   const measure = measureOf([...sets, set], timed)

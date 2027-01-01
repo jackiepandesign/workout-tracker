@@ -20,7 +20,10 @@ const workout = (startedAt: number, name: string, more: Partial<Workout> = {}): 
 
 describe('advise', () => {
   const after = (sets: SetEntry[], target?: number, unit: Unit = 'lb') =>
-    advise({ date: NOW - 3 * DAY, sets }, target, false, unit, NOW)
+    advise([{ date: NOW - 3 * DAY, sets }], target, false, unit, NOW)
+  /** Without a target, after several sessions, oldest first. */
+  const afterAll = (...all: SetEntry[][]) =>
+    advise(all.map((sets, i) => ({ date: NOW - (all.length - i) * 3 * DAY, sets })), undefined, false, 'lb', NOW)
 
   it('suggests one step more once two sets at the working weight reach the target', () => {
     expect(after(at(120, [12, 12, 12]), 12)).toEqual({ kind: 'heavier', weight: 125, unit: 'lb', reps: 12 })
@@ -45,8 +48,34 @@ describe('advise', () => {
   it('takes the most frequent reps as the target when there is none, the lower on a tie', () => {
     expect(after(at(105, [12, 12, 15, 12]))).toEqual({ kind: 'heavier', weight: 110, unit: 'lb', reps: 12 })
     expect(after(at(120, [10, 8]))).toEqual({ kind: 'heavier', weight: 125, unit: 'lb', reps: 8 })
-    // Counts every set of the session, not only those at the working weight.
-    expect(after([...at(90, [10, 10, 10]), ...at(120, [6, 6])])).toEqual({ kind: 'hold', weight: 120, unit: 'lb', reps: 10 })
+    // Warmups do not count.
+    expect(after([set(45, 12), set(95, 12), set(135, 12), ...at(185, [5, 5])])).toEqual({
+      kind: 'heavier',
+      weight: 190,
+      unit: 'lb',
+      reps: 5,
+    })
+  })
+
+  it('keeps the target when its advice is followed, until the weight changes', () => {
+    const done = [at(15, [15, 15, 15])]
+    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 15, unit: 'lb', reps: 18 })
+    done.push(at(15, [18, 18, 18]))
+    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 20, unit: 'lb', reps: 15 })
+    // A new weight sets its own target, here 12.
+    done.push(at(20, [12, 12, 12]))
+    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 20, unit: 'lb', reps: 15 })
+    done.push(at(20, [15, 15, 15]))
+    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 25, unit: 'lb', reps: 12 })
+  })
+
+  it('takes the target from the latest unbroken run at the working weight', () => {
+    const last = at(120, [10, 10])
+    expect(afterAll(at(120, [6, 6]), at(125, [5, 5]), at(120, [8, 8]), last)).toMatchObject({ kind: 'heavier', reps: 8 })
+    // The warmup at 120 does not make the session at 130 part of the run.
+    expect(afterAll([set(120, 6), ...at(130, [6, 6])], last)).toMatchObject({ kind: 'heavier', reps: 10 })
+    // 54.5 kg shows as 120 lb but is 120.2 lb.
+    expect(afterAll(at(54.5, [6, 6], 'kg'), last)).toMatchObject({ kind: 'heavier', reps: 10 })
   })
 
   it('never aims for zero reps', () => {
@@ -76,14 +105,19 @@ describe('advise', () => {
     expect(after(at(50, [12, 12]), 12, 'kg')).toEqual({ kind: 'reps', weight: 22.5, unit: 'kg', reps: 15 })
   })
 
-  it('asks for 2 more reps without weight, or the target until every set reaches it', () => {
+  it('asks for 2 more than the lowest set without weight, once every set reaches the target', () => {
+    expect(after(at(0, [15, 15, 15]), 10)).toMatchObject({ kind: 'reps', reps: 17 })
+    expect(after(at(0, [12, 12]), 10)).toMatchObject({ kind: 'reps', reps: 14 })
+    expect(after(at(0, [15, 11, 13]), 10)).toMatchObject({ kind: 'reps', reps: 13 })
+    expect(afterAll(at(0, [25, 25]), at(0, [27, 27]))).toMatchObject({ kind: 'reps', reps: 29 })
+    expect(afterAll(at(0, [25, 25]), at(0, [27, 24]))).toMatchObject({ kind: 'hold', weight: 0, reps: 25 })
     expect(after(at(0, [25, 25]))).toEqual({ kind: 'reps', weight: 0, unit: 'lb', reps: 27 })
     expect(after(at(0, [10]), 10)).toMatchObject({ kind: 'reps', reps: 12 })
     expect(after(at(0, [10, 8]), 10, 'kg')).toEqual({ kind: 'hold', weight: 0, unit: 'kg', reps: 10 })
   })
 
   it('asks for 5 more seconds once every set matches the longest', () => {
-    const time = (...seconds: number[]) => advise({ date: NOW, sets: seconds.map(hold) }, 12, true, 'lb', NOW)
+    const time = (...seconds: number[]) => advise([{ date: NOW, sets: seconds.map(hold) }], 12, true, 'lb', NOW)
     expect(time(60, 60, 60)).toEqual({ kind: 'time', seconds: 65 })
     expect(time(60, 45)).toEqual({ kind: 'time', seconds: 60 })
     expect(time(3598, 3598)).toEqual({ kind: 'time', seconds: 3600 })
@@ -92,11 +126,14 @@ describe('advise', () => {
 
   it('says nothing without history or after more than 28 days', () => {
     const sets = at(120, [12, 12])
-    const daysAgo = (days: number) => advise({ date: NOW - days * DAY, sets }, 12, false, 'lb', NOW)
+    const daysAgo = (days: number) => advise([{ date: NOW - days * DAY, sets }], 12, false, 'lb', NOW)
     expect(daysAgo(28)).not.toBeNull()
     expect(daysAgo(29)).toBeNull()
-    expect(advise(undefined, 12, false, 'lb', NOW)).toBeNull()
-    expect(advise({ date: NOW, sets: [] }, 12, false, 'lb', NOW)).toBeNull()
+    // Only the last session has to be recent.
+    const old = { date: NOW - 60 * DAY, sets: at(120, [10, 10]) }
+    expect(advise([old, { date: NOW, sets }], undefined, false, 'lb', NOW)).toMatchObject({ kind: 'heavier', reps: 10 })
+    expect(advise([], 12, false, 'lb', NOW)).toBeNull()
+    expect(advise([{ date: NOW, sets: [] }], 12, false, 'lb', NOW)).toBeNull()
   })
 })
 
@@ -167,7 +204,15 @@ describe('beatsBest', () => {
   it('is false without earlier history of the exercise', () => {
     expect(beats(set(200, 5), [])).toBe(false)
     expect(beatsBest(set(200, 5), earlier(set(90, 10)), 'squat', false)).toBe(false)
-    expect(beats(set(200, 5), [{ ...earlier(set(90, 10))[0], status: 'active' }])).toBe(false)
+    expect(beats(set(200, 5), earlier({ ...set(90, 10), done: false }))).toBe(false)
+  })
+
+  it('counts the done sets of a workout in progress', () => {
+    const active = (...sets: SetEntry[]): Workout => ({ ...earlier(...sets)[0], id: 'now', status: 'active' })
+    const old = earlier(set(90, 10))
+    expect(beats(set(100, 5), [...old, active({ ...set(100, 5), done: false })])).toBe(true)
+    expect(beats(set(100, 5), [...old, active(set(100, 5))])).toBe(false)
+    expect(beats(set(100, 6), [...old, active(set(100, 5))])).toBe(true)
   })
 
   it('goes by weight, then reps', () => {
