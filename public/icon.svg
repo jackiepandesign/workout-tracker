@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#c8f560" />
+  <rect width="512" height="512" rx="112" fill="#0f7a52" />
   <!-- Stays within 205 of the middle, the part that every mask shows. -->
-  <g fill="#111603">
-    <rect x="68" y="232" width="376" height="48" rx="16" />
-    <rect x="96" y="188" width="56" height="136" rx="20" />
-    <rect x="360" y="188" width="56" height="136" rx="20" />
-    <rect x="140" y="140" width="64" height="232" rx="22" />
-    <rect x="308" y="140" width="64" height="232" rx="22" />
+  <g fill="#fff">
+    <rect x="72" y="238" width="368" height="36" rx="18" />
+    <rect x="104" y="192" width="44" height="128" rx="22" />
+    <rect x="364" y="192" width="44" height="128" rx="22" />
+    <rect x="160" y="144" width="52" height="224" rx="26" />
+    <rect x="300" y="144" width="52" height="224" rx="26" />
   </g>
 </svg>

@@ -2,6 +2,11 @@
 
 What changed for the person using the app, newest first. The reasons are in the [process log](docs/process.md).
 
+## Not live yet
+
+### Changed
+- The app icon: the same barbell, redrawn with rounder shapes in the app's green and white.
+
 ## Version 3 (1 January 2027, live)
 
 ### Added

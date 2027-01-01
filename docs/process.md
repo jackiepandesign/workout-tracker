@@ -128,10 +128,27 @@ spreadsheets (`61ce2ba`).
 - *Done:* the look, the summary, the CSV export and this documentation went live together as version 3. How workouts are
   stored did not change, so the ones on the phone stay as they are.
 
+### 1 January 2027: the app icon
+
+**The request.** "Redesign the icon", because the first one was still neon green.
+
+![The icons shown in each round, and the one kept](images/icon-rounds.webp)
+
+| Round | Idea | What the owner said |
+| --- | --- | --- |
+| 1 | Symbols from the app: a W, sets, the rest timer | "i dont like any of the options" |
+| 2 | Three directions: bold shape, depth, type | "still no good", with four icons they find strong |
+| 3 | Things from the gym, with one heavy mark and few colors | "Refine the tally" |
+| 4 | The tally in four drawings and six colors | "still dont like these. just rework the og icon for now to match the new aesthetic." |
+
+- *Kept:* the barbell from the first icon, with slimmer, rounder shapes and gaps between them, in white on the app's green.
+- *Why green:* white disappeared in a browser tab and black faded on a dark wallpaper. Green held up on all of them.
+- *Learned:* asking for icons the owner likes should have come before round 1, not after round 2.
+
 ## Next
 
 - Richer analytics, with the muscle colors for comparison.
-- An app icon that fits the new look.
+- A more distinctive app icon, if the owner wants to return to it.
 
 ## Keeping this log
 
