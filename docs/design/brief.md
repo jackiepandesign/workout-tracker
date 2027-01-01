@@ -1,5 +1,21 @@
 # Design brief
 
+## Second direction (from the screenshots the owner chose)
+This replaces what it contradicts below: the app is light, and glass is allowed where something floats over content.
+
+*What they like:* clean and open; elegant shapes; a clear grid and clean type. And: modern, still elegant, but more industrial; a simple palette with soft accents.
+
+- **Open light space.** One calm two-tone headline per screen: the fact in ink, the detail in gray.
+- **Tall rounded shapes.** Weight and reps are two capsules, plus on top, minus below, the number in the middle.
+- **One solid object.** Each routine day is a weight plate with its number cut into it, in its own soft color.
+- **One signature.** A pearl riding a curve: it shows progress, and it is the rest timer.
+- **Color means state.** Quiet while lifting, a full color field while resting, another for a new best.
+- **Two finishes to choose from.** Sand: warm, soft, Figtree. Steel: white, tighter, more industrial, Inter Tight. Both fonts are under the SIL Open Font License.
+
+The clickable study is `mockup.html`, with made-up workouts.
+
+# First direction
+
 **The feeling:** calm and precise, like a good watch. Elegant and clean, but alive.
 **The moment that matters:** breathing hard, phone at arm's length, one thumb, a few seconds. If a choice looks beautiful but is slower there, it loses.
 
