@@ -15,11 +15,15 @@ const LONGEST_BREAK_MS = 28 * 24 * 60 * 60_000
 const REPS_BEFORE_STEP = 3
 const REPS_WITHOUT_WEIGHT = 2
 
-/** The reps done most often, the higher number on a tie. At least 1, so that there is something to aim for. */
+/**
+ * The reps done most often. On a tie the ones done first, because later sets may have been pushed further. At least 1,
+ * so that there is something to aim for.
+ */
 function usualReps(sets: SetEntry[]): number {
   const counts = new Map<number, number>()
   for (const { reps } of sets) counts.set(reps, (counts.get(reps) ?? 0) + 1)
-  const [[reps]] = [...counts].sort(([a, timesA], [b, timesB]) => timesB - timesA || b - a)
+  // In the order done, which sorting keeps on a tie.
+  const [[reps]] = [...counts].sort(([, timesA], [, timesB]) => timesB - timesA)
   return Math.max(1, reps)
 }
 
