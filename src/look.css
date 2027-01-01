@@ -9,13 +9,13 @@
 :root {
   color-scheme: light;
 
-  --bg: #f8f8f6;
+  --bg: #f1f1ee;
   --surface: #ffffff;
-  --surface-2: #ecedea;
+  --surface-2: #e5e6e1;
   --border: #dddfda;
   --border-strong: #868b84;
   --text: #171a18;
-  --muted: #636963;
+  --muted: #5e645e;
   --accent: #2b6150;
   --accent-pressed: #1f4a3d;
   --on-accent: #ffffff;
@@ -642,6 +642,114 @@
 
 .chart-latest {
   font-weight: 600;
+}
+
+/* One card for each subject on a page: the next workout, the week, the routines, a month. */
+.screen {
+  gap: var(--space-4);
+  padding-inline: calc(var(--space-3) + env(safe-area-inset-left, 0px)) calc(var(--space-3) + env(safe-area-inset-right, 0px));
+}
+
+.screen .page-title,
+.screen .page-title + .muted,
+.screen .stack > .muted,
+.screen > .back,
+.screen > .top-row {
+  padding-inline: var(--space-2);
+}
+
+.screen > .page-title + .muted {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.screen:has(.log-bar) {
+  padding-inline: calc(20px + env(safe-area-inset-left, 0px)) calc(20px + env(safe-area-inset-right, 0px));
+}
+
+.next,
+section.group,
+.history-months > .group,
+.sheet-body > .list,
+.edit-exercise {
+  padding: 20px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.history,
+.history-months {
+  gap: var(--space-4);
+}
+
+/* The rows bring their own space. */
+.group:has(> .list) {
+  gap: 0;
+  padding-bottom: var(--space-2);
+}
+
+.sheet-body > .list {
+  padding-block: var(--space-2);
+}
+
+.list > li:first-child {
+  border-top: 0;
+}
+
+.list > li:last-child {
+  border-bottom: 0;
+}
+
+/* On a card already. */
+.list .card {
+  background: var(--bg);
+}
+
+.edit-exercise .set-open {
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.edit-exercise .set-open .stepper > .btn {
+  background: var(--surface);
+}
+
+.edit-head {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+/* As wide as 7 days of 48px need, past the card's padding on a narrow phone. */
+.week {
+  margin-inline: min(0px, (100% - 336px) / 2);
+}
+
+.month {
+  width: max(100%, 336px);
+  margin-inline: min(0px, (100% - 336px) / 2);
+}
+
+@media (max-width: 359px) {
+  .next,
+  section.group,
+  .history-months > .group,
+  .edit-exercise {
+    padding-inline: var(--space-4);
+  }
+
+  .week {
+    margin-inline: 0;
+  }
+
+  /* From edge to edge, for days as wide as they can be. */
+  .history > .group:first-child {
+    margin-inline: calc(-1 * var(--space-3));
+    border-radius: 0;
+  }
+
+  .month {
+    width: calc(100% + 2 * var(--space-4));
+    margin-inline: calc(-1 * var(--space-4));
+  }
 }
 
 @keyframes arrive {

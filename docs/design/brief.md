@@ -57,7 +57,8 @@ feel is right, and features were missing. So:
 
 - No motif taken from another app. Nothing is drawn that does not say something about the workout.
 - Every screen and function of version 2 stays. The look is `src/look.css` on top of `src/styles.css`.
-- Open: one light ground, thin lines between rows, and a white sheet only for what is set or measured.
+- Open, but not one long scroll: each subject on a page has its own white card (the next workout, the week, the
+  routines, a month), with thin lines between the rows in it. While logging, only the open set is a card.
 - Size and tone carry the order, not weight. One dark button on a screen.
 - Color means something: green is done or suggested, the green field is the rest left, yellow is a new best.
 - Motion is short and never in the way: the rest field empties, a new best arrives. None with reduced motion.
