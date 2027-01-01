@@ -4,6 +4,7 @@ import App from '../App'
 import { allSaved } from '../components/useSaved'
 import { db } from '../data/db'
 import { ensureSeeded, saveRoutine, saveSettings, startWorkout } from '../data/store'
+import { answerable } from '../test/answerable'
 import type { SetEntry, Unit, WorkoutExercise } from '../types'
 
 const NOW = new Date('2026-12-30T10:00:00Z').getTime()
@@ -260,12 +261,12 @@ describe('sets', () => {
     await user.click(await line(1))
     await user.click(await button('Remove Bench press set 1'))
     expect(await screen.findByText('Remove Bench press set 1? It is done.')).toBeVisible()
-    await user.click(await button('Keep set'))
+    await user.click(await answerable('Keep set'))
     await settle()
     expect((await storedSets())[0]).toHaveLength(2)
 
     await user.click(await button('Remove Bench press set 1'))
-    await user.click(await button('Yes, remove'))
+    await user.click(await answerable('Yes, remove'))
     await waitFor(async () => expect((await storedSets())[0]).toEqual([set(145, 5)]))
   })
 
@@ -872,11 +873,11 @@ describe('finishing', () => {
     await putActive([bench(set(135, 8))])
     const user = await open()
     await user.click(await inList('Finish'))
-    await user.click(await button('Keep going'))
+    await user.click(await answerable('Keep going'))
     expect((await stored()).status).toBe('active')
 
     await user.click(await button('Finish'))
-    await user.click(await button('Discard workout'))
+    await user.click(await answerable('Discard workout'))
     await waitFor(async () => expect(await db.workouts.count()).toBe(0))
     expect(await button('Start empty workout')).toBeVisible()
   })
@@ -888,7 +889,7 @@ describe('finishing', () => {
     expect(await screen.findByText('2 sets are not done and will be dropped.')).toBeVisible()
     expect((await stored()).status).toBe('active')
 
-    await user.click(await button('Finish workout'))
+    await user.click(await answerable('Finish workout'))
     await waitFor(() => expect(window.location.hash).toBe('#/history'))
     expect((await storedSets())[0]).toEqual([set(135, 8, true)])
   })
@@ -934,11 +935,11 @@ describe('finishing', () => {
     await putActive([bench(set(135, 8, true))])
     const user = await open()
     await user.click(await inList('Discard workout'))
-    await user.click(await button('Keep going'))
+    await user.click(await answerable('Keep going'))
     expect(await db.workouts.count()).toBe(1)
 
     await user.click(await button('Discard workout'))
-    await user.click(await button('Yes, discard'))
+    await user.click(await answerable('Yes, discard'))
     await waitFor(async () => expect(await db.workouts.count()).toBe(0))
   })
 })
@@ -965,7 +966,7 @@ describe('exercises', () => {
     await user.click(list.getByRole('button', { name: 'Remove Bench press' }))
     expect(await screen.findByText('Remove Bench press and its 1 done set?')).toBeVisible()
     expect((await stored()).exercises).toHaveLength(1)
-    await user.click(await button('Yes, remove'))
+    await user.click(await answerable('Yes, remove'))
     await waitFor(async () => expect((await stored()).exercises).toHaveLength(0))
   })
 
@@ -1458,7 +1459,7 @@ describe('failed saves', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     fireEvent.click((await openList()).getByRole('button', { name: 'Finish' }))
-    fireEvent.click(await button('Finish workout'))
+    fireEvent.click(await answerable('Finish workout'))
     await waitFor(() => expect(window.location.hash).toBe('#/history'))
   })
 

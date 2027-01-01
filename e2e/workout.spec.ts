@@ -39,6 +39,13 @@ async function logSet(page: Page, set: number, exercise: string) {
   await expect(doneButton(page, set, exercise)).toBeHidden()
 }
 
+/** Answers a question, which ignores taps just after it has come up. */
+async function answer(page: Page, name: string) {
+  await expect(button(page, name)).toBeVisible()
+  await settled(page)
+  await button(page, name).click()
+}
+
 async function openList(page: Page) {
   await button(page, /show all$/).click()
   await expect(button(page, 'Discard workout')).toBeVisible()
@@ -51,7 +58,7 @@ async function finish(page: Page) {
   await settled(page)
   await openList(page)
   await button(page, 'Finish').click()
-  await button(page, 'Finish workout').click()
+  await answer(page, 'Finish workout')
   await expect(heading(page, 'History')).toBeVisible()
 }
 
@@ -149,7 +156,7 @@ async function chooseBackup(page: Page, json: string) {
 async function restore(page: Page, json: string) {
   await page.goto('./#/settings')
   await chooseBackup(page, json)
-  await button(page, 'Replace everything').click()
+  await answer(page, 'Replace everything')
   await expect(page.getByText('Backup restored.')).toBeVisible()
   // A second tap in the same place is ignored for a moment.
   await settled(page)
@@ -182,6 +189,14 @@ async function expectPhoneLayout(page: Page, name: string) {
 
 async function box(locator: Locator) {
   return (await locator.boundingBox())!
+}
+
+async function doubleTap(page: Page, target: Locator, gap: number) {
+  const { x, y, width, height } = await box(target)
+  for (const pause of [gap, 900]) {
+    await page.touchscreen.tap(x + width / 2, y + height / 2)
+    await page.waitForTimeout(pause)
+  }
 }
 
 test('keeps a routine workout through a reload and shows it in History', async ({ page }) => {
@@ -275,7 +290,7 @@ test('asks before the browser goes back from a changed routine', async ({ page }
   await page.getByRole('link', { name: 'New routine' }).click()
   await field(page, 'Routine name').fill('Push day')
   await page.evaluate(() => history.back())
-  await button(page, 'Keep editing').click()
+  await answer(page, 'Keep editing')
   await expect(field(page, 'Routine name')).toHaveValue('Push day')
   expect(page.url()).toMatch(/#\/routine\/new$/)
 
@@ -287,7 +302,7 @@ test('asks before the browser goes back from a changed routine', async ({ page }
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page).toHaveURL(/#\/routine\/new$/)
   }
-  await button(page, 'Discard').click()
+  await answer(page, 'Discard')
   await expect(heading(page, 'Workout')).toBeVisible()
   await expect(page).toHaveURL(/#\/workout$|\/$/)
 })
@@ -507,7 +522,7 @@ test('restores an exported backup', async ({ page, browser }) => {
   await otherPhone.goto('./#/settings')
   await otherPhone.getByLabel('Backup file').setInputFiles(await download.path())
   await expect(otherPhone.getByText(/^This backup holds 1 workout and 0 routines\./)).toBeVisible()
-  await button(otherPhone, 'Replace everything').click()
+  await answer(otherPhone, 'Replace everything')
   await expect(otherPhone.getByText('Backup restored.')).toBeVisible()
   await tab(otherPhone, 'History').click()
   await otherPhone.getByRole('link', { name: /1 set/ }).click()
@@ -537,7 +552,7 @@ for (const width of [320, 390]) {
       await chooseBackup(page, madeUpBackup())
       await expect(button(page, 'Replace everything')).toBeVisible()
       await check('settings, restore question')
-      await button(page, 'Replace everything').click()
+      await answer(page, 'Replace everything')
       await expect(page.getByText('Backup restored.')).toBeVisible()
       await check('settings, restored')
 
@@ -553,7 +568,7 @@ for (const width of [320, 390]) {
       await page.getByRole('link', { name: 'Back' }).click()
       await expect(button(page, 'Keep editing')).toBeVisible()
       await check('routine, discard question')
-      await button(page, 'Keep editing').click()
+      await answer(page, 'Keep editing')
       await button(page, 'Delete routine').click()
       await check('routine, delete question')
       await button(page, 'Add exercise').click()
@@ -565,7 +580,7 @@ for (const width of [320, 390]) {
       await button(page, 'Cancel').click()
       await button(page, 'Close').click()
       await page.getByRole('link', { name: 'Back' }).click()
-      await button(page, 'Discard').click()
+      await answer(page, 'Discard')
       await page.goto('./#/routine/new')
       await expect(heading(page, 'New routine')).toBeVisible()
       await button(page, 'Save routine').click()
@@ -617,7 +632,7 @@ for (const width of [320, 390]) {
       await button(page, `Remove ${LONG_NAME} set 1`).click()
       await expect(button(page, 'Keep set')).toBeVisible()
       await check('logging, remove set question')
-      await button(page, 'Keep set').click()
+      await answer(page, 'Keep set')
       await button(page, `Close set 1, ${LONG_NAME}`).click()
       await logSet(page, 2, LONG_NAME)
       await expect(page.getByText(/^New best/)).toBeVisible()
@@ -635,10 +650,10 @@ for (const width of [320, 390]) {
       await button(page, `Remove ${LONG_NAME}`).click()
       await expect(button(page, 'Yes, remove')).toBeVisible()
       await check('list, remove question')
-      await button(page, 'Keep exercise').click()
+      await answer(page, 'Keep exercise')
       await button(page, 'Discard workout').click()
       await check('list, discard question')
-      await button(page, 'Keep going').click()
+      await answer(page, 'Keep going')
       await button(page, 'Finish').click()
       await expect(button(page, 'Finish workout')).toBeVisible()
       await check('list, finish question')
@@ -802,14 +817,6 @@ test.describe('a double tap on a removal', () => {
       ms,
     )
 
-  async function doubleTap(page: Page, target: Locator, gap: number) {
-    const { x, y, width, height } = await box(target)
-    for (const pause of [gap, 900]) {
-      await page.touchscreen.tap(x + width / 2, y + height / 2)
-      await page.waitForTimeout(pause)
-    }
-  }
-
   // The last one comes just after a slow save has moved the page.
   for (const [gap, delay] of [
     [120, 0],
@@ -866,3 +873,30 @@ test.describe('a double tap on a removal', () => {
     })
   }
 })
+
+for (const gap of [120, 250]) {
+  test(`a double tap on a delete button only asks, ${gap} ms apart`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await restore(page, madeUpBackup())
+    for (const [path, opener, keep] of [
+      ['history/finished-3', 'Delete workout', 'Keep workout'],
+      ['routine/upper', 'Delete routine', 'Keep routine'],
+    ]) {
+      // Every place on the button, because an answer comes up under only a part of it.
+      for (const [across, down] of [0.25, 0.75].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [x, y]))) {
+        await page.goto('./#/history')
+        await page.goto(`./#/${path}`)
+        await button(page, opener).scrollIntoViewIfNeeded()
+        const { x, y, width, height } = await box(button(page, opener))
+        for (const pause of [gap, 100]) {
+          await page.touchscreen.tap(x + width * across, y + height * down)
+          await page.waitForTimeout(pause)
+        }
+        await expect(button(page, keep)).toBeVisible()
+      }
+    }
+    await answer(page, 'Yes, delete')
+    await expect(heading(page, 'Workout')).toBeVisible()
+    await expect(page.getByText('No routines yet', { exact: false })).toBeVisible()
+  })
+}

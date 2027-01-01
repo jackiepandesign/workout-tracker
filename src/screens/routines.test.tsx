@@ -4,6 +4,7 @@ import App from '../App'
 import { db } from '../data/db'
 import { ensureSeeded, saveRoutine, startWorkout } from '../data/store'
 import { navigate } from '../router'
+import { answerable } from '../test/answerable'
 
 beforeEach(async () => {
   await db.delete()
@@ -258,11 +259,11 @@ describe('routines', () => {
     const user = await open('/routine/push')
 
     await user.click(await button('Delete routine'))
-    await user.click(await button('Keep routine'))
+    await user.click(await answerable('Keep routine'))
     expect(await db.routines.count()).toBe(1)
 
     await user.click(await button('Delete routine'))
-    await user.click(await button('Yes, delete'))
+    await user.click(await answerable('Yes, delete'))
 
     await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
     expect(await db.routines.count()).toBe(0)
@@ -304,12 +305,12 @@ describe('leaving the routine editor', () => {
     await user.type(await name(), ' 2')
     await user.click(screen.getByRole('link', { name: link }))
     await question()
-    await user.click(await button('Keep editing'))
+    await user.click(await answerable('Keep editing'))
     expect(await name()).toHaveValue('Push day 2')
     expect(window.location.hash).toBe('#/routine/push')
 
     await user.click(screen.getByRole('link', { name: link }))
-    await user.click(await button('Discard'))
+    await user.click(await answerable('Discard'))
     await vi.waitFor(() => expect(window.location.hash).toBe(link === 'Back' ? '#/workout' : '#/history'))
     expect(screen.queryByRole('textbox', { name: 'Routine name' })).not.toBeInTheDocument()
     expect(await db.routines.get('push')).toEqual(pushDay)
@@ -323,12 +324,12 @@ describe('leaving the routine editor', () => {
       await question()
       await vi.waitFor(() => expect(window.location.hash).toBe('#/routine/push'))
       expect(await button('Remove Dip')).toBeVisible()
-      await user.click(await button('Keep editing'))
+      await user.click(await answerable('Keep editing'))
     }
     act(() => window.history.back())
     await question()
     const back = vi.spyOn(window.history, 'back')
-    await user.dblClick(await button('Discard'))
+    await user.dblClick(await answerable('Discard'))
     expect(back).toHaveBeenCalledTimes(1)
     expect(await button('Start empty workout')).toBeVisible()
     expect(window.location.hash).toBe('#/workout')
@@ -391,10 +392,10 @@ describe('a failed write', () => {
     const user = await open('/routine/push')
     failOnce(db.routines, 'delete')
     await user.click(await button('Delete routine'))
-    await user.click(await button('Yes, delete'))
+    await user.click(await answerable('Yes, delete'))
     expect(await screen.findByRole('alert')).toHaveTextContent('The routine could not be deleted. Try again.')
 
-    await user.click(await button('Yes, delete'))
+    await user.click(await answerable('Yes, delete'))
     await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
     expect(await db.routines.count()).toBe(0)
   })

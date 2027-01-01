@@ -1,7 +1,26 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import Question from './Question'
 
 const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)))
+
+it.each(['Yes', 'No'])('takes %s only once the double tap that may have opened it is over', async (answer) => {
+  const onConfirm = vi.fn()
+  const onCancel = vi.fn()
+  render(<Question text="Sure?" confirm="Yes" cancel="No" onConfirm={onConfirm} onCancel={onCancel} />)
+  const button = screen.getByRole('button', { name: answer })
+  fireEvent.click(button)
+  await wait(250)
+  fireEvent.click(button)
+  expect(onConfirm).not.toHaveBeenCalled()
+  expect(onCancel).not.toHaveBeenCalled()
+
+  await wait(300)
+  // As the keyboard and screen readers do, without a place.
+  button.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(answer === 'Yes' ? onConfirm : onCancel).toHaveBeenCalledTimes(1)
+})
 
 describe('a double tap on an answer', () => {
   const place = { clientX: 200, clientY: 300 }
@@ -19,6 +38,7 @@ describe('a double tap on an answer', () => {
 
   it.each(['Yes', 'No'])('does not reach what comes under %s', async (answer) => {
     const { reached, under } = setUp(() => {})
+    await wait(600)
     fireEvent.click(screen.getByRole('button', { name: answer }), place)
     fireEvent.click(under, place)
     expect(reached).not.toHaveBeenCalled()
@@ -30,6 +50,7 @@ describe('a double tap on an answer', () => {
   it('does not reach it either when saving takes long, also after a failure', async () => {
     let fail = (_: Error) => {}
     const { reached, under } = setUp(() => new Promise((_, reject) => (fail = reject)))
+    await wait(600)
     fireEvent.click(screen.getByRole('button', { name: 'Yes' }), place)
     await wait(600)
     fireEvent.click(under, place)

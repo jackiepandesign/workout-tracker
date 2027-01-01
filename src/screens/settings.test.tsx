@@ -4,6 +4,7 @@ import App from '../App'
 import { exportBackup } from '../data/backup'
 import { db } from '../data/db'
 import { ensureSeeded, saveRoutine, saveSettings, startWorkout } from '../data/store'
+import { answerable } from '../test/answerable'
 
 beforeEach(async () => {
   await db.delete()
@@ -193,7 +194,7 @@ describe('restore', () => {
     expect(question).toHaveTextContent('1 workout and 1 routine')
     expect(await db.routines.count()).toBe(0)
 
-    await user.click(button('Cancel'))
+    await user.click(await answerable('Cancel'))
     expect(await db.routines.count()).toBe(0)
     expect(button('Restore from backup')).toBeVisible()
   })
@@ -202,7 +203,7 @@ describe('restore', () => {
     const file = await backup()
     const user = await open()
     await user.upload(picker(), file)
-    await user.click(await screen.findByRole('button', { name: 'Replace everything' }))
+    await user.click(await answerable('Replace everything'))
 
     expect(await screen.findByText('Backup restored.')).toBeVisible()
     expect(await db.routines.count()).toBe(1)
@@ -227,7 +228,7 @@ describe('restore', () => {
     const user = await open()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await user.upload(picker(), file)
-    const confirm = await screen.findByRole('button', { name: 'Replace everything' })
+    const confirm = await answerable('Replace everything')
     vi.spyOn(db.workouts, 'bulkAdd').mockRejectedValue(new Error('full'))
     await user.click(confirm)
 
