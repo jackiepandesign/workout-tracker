@@ -16,15 +16,15 @@ const REPS_BEFORE_STEP = 3
 const REPS_WITHOUT_WEIGHT = 2
 
 /**
- * The reps done most often. On a tie the ones done first, because later sets may have been pushed further. At least 1,
- * so that there is something to aim for.
+ * The reps done most often, on a tie the ones done first, but no more than in the first set: later sets may have been
+ * pushed further. At least 1, so that there is something to aim for.
  */
 function usualReps(sets: SetEntry[]): number {
   const counts = new Map<number, number>()
   for (const { reps } of sets) counts.set(reps, (counts.get(reps) ?? 0) + 1)
   // In the order done, which sorting keeps on a tie.
   const [[reps]] = [...counts].sort(([, timesA], [, timesB]) => timesB - timesA)
-  return Math.max(1, reps)
+  return Math.max(1, Math.min(reps, sets[0].reps))
 }
 
 const heaviestSet = (sets: SetEntry[]) => sets.reduce((a, b) => (compareWeights(b, a) > 0 ? b : a))

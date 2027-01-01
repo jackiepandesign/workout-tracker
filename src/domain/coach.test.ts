@@ -58,7 +58,7 @@ describe('advise', () => {
     // Doing more on the later sets is no reason to ask for more on all.
     expect(after(at(50, [12, 15, 20]))).toEqual({ kind: 'heavier', weight: 55, unit: 'lb', reps: 12 })
     expect(after(at(60, [12, 12, 20, 20]))).toEqual({ kind: 'heavier', weight: 65, unit: 'lb', reps: 12 })
-    expect(after(at(60, [12, 20, 20]))).toEqual({ kind: 'hold', weight: 60, unit: 'lb', reps: 20 })
+    expect(after(at(60, [12, 20, 20]))).toEqual({ kind: 'heavier', weight: 65, unit: 'lb', reps: 12 })
     // Warmups do not count.
     expect(after([set(45, 20), ...at(60, [12, 15])])).toMatchObject({ kind: 'heavier', reps: 12 })
     expect(after([set(45, 12), set(95, 12), set(135, 12), ...at(185, [5, 5])])).toEqual({
@@ -67,6 +67,20 @@ describe('advise', () => {
       unit: 'lb',
       reps: 5,
     })
+  })
+
+  it.each([
+    [[12, 15, 15], 12],
+    [[12, 15, 20], 12],
+    [[12, 14, 14], 12],
+    [[15, 12, 12], 12],
+    [[10, 8, 6], 10],
+    [[12, 12, 12], 12],
+  ])('takes no more than the reps of the first working set as the target: %j gives %d', (reps, target) => {
+    // After a warmup, which does not count as the first.
+    const sets = [set(60, 5), ...at(120, reps)]
+    expect(targetOf([{ date: NOW, sets }], undefined, false, NOW)).toBe(target)
+    expect(after(sets)).toMatchObject({ reps: target })
   })
 
   it('keeps the target when its advice is followed, also at the next weight', () => {
@@ -144,9 +158,12 @@ describe('advise', () => {
       expect(strong.targets).toEqual(new Set([12]))
       expect(strong.weights).toEqual(strong.weights.map((_, i) => 100 + 5 * i))
 
-      const limited = follow((weight) => Math.max(1, 20 - Math.ceil((weight - 110) / 2.5)), [0, 0, 8])
-      expect(limited.targets).toEqual(new Set([12]))
-      expect(limited.weights.at(-1)).toBe(135)
+      for (const extra of [[0, 0, 8], [0, 3, 8], [0, 3, 3]]) {
+        // 12 reps at 130. At 125 it is 14, so the second does 12, 14, 14 there.
+        const limited = follow((weight) => Math.max(1, 20 - Math.ceil((weight - 110) / 2.5)), extra)
+        expect(limited.targets).toEqual(new Set([12]))
+        expect(limited.weights.at(-1)).toBe(135)
+      }
     })
 
     it('keeps rising for a lifter who keeps up', () => {
