@@ -9,6 +9,7 @@ import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { saveTyping } from '../components/saveTyping'
+import { showTogether } from '../components/showTogether'
 import { useSaved } from '../components/useSaved'
 import { useSaveQueue } from '../components/useSaveQueue'
 import { db } from '../data/db'
@@ -27,7 +28,7 @@ import {
 } from '../data/store'
 import { beatsBest } from '../domain/coach'
 import { exerciseLabels, plural, setLabel, timeOfSet } from '../domain/labels'
-import { sessions } from '../domain/stats'
+import { personalBest } from '../domain/stats'
 import { convert } from '../domain/units'
 import { countSets, isTimed, nextWithSetsLeft } from '../domain/workout'
 import { navigate } from '../router'
@@ -153,7 +154,7 @@ function Logger({
   const choseSet = useRef(false)
   useLayoutEffect(() => {
     const open = document.querySelector<HTMLElement>('.set-open')
-    open?.scrollIntoView?.({ block: 'nearest' })
+    if (open) showTogether(document.querySelector<HTMLElement>('.exercise-title'), open)
     // The line that had the focus is gone.
     if (choseSet.current) open?.focus({ preventScroll: true })
   }, [openSet?.id])
@@ -302,17 +303,28 @@ function Logger({
   // A tap just after the button has changed was meant for what it did before. Not when the user chose the set.
   const lastKey = useRef(main.key)
   const heldUntil = useRef(-Infinity)
+  // The same for the eye: the button is dimmed while it ignores taps.
+  const [held, setHeld] = useState(false)
+  const heldTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(heldTimer.current), [])
+
+  function holdMain() {
+    heldUntil.current = performance.now() + DOUBLE_TAP_MS
+    setHeld(true)
+    clearTimeout(heldTimer.current)
+    heldTimer.current = setTimeout(() => setHeld(false), DOUBLE_TAP_MS)
+  }
+
   useLayoutEffect(() => {
     if (lastKey.current === main.key) return
     lastKey.current = main.key
-    if (!choseSet.current) heldUntil.current = performance.now() + DOUBLE_TAP_MS
+    if (!choseSet.current) holdMain()
     choseSet.current = false
   }, [main.key])
 
   function tapMain(event: MouseEvent) {
-    const now = performance.now()
-    if (now <= heldUntil.current) return
-    heldUntil.current = now + DOUBLE_TAP_MS
+    if (performance.now() <= heldUntil.current) return
+    holdMain()
     // It may also open something over this place.
     ignoreDoubleTap(event)
     main.run()
@@ -324,12 +336,12 @@ function Logger({
     const set = exercise?.sets.find((s) => s.id === latestId)
     if (!exercise || !set?.done) return ''
     const { exerciseId } = exercise
-    if (sessions(finished, exerciseId).length === 0) return ''
     const withoutSet = {
       ...workout,
       exercises: workout.exercises.map((e) => ({ ...e, sets: e.sets.filter((s) => s !== set) })),
     }
     const timed = isTimed(exercises.get(exerciseId), exercise.sets)
+    if (!personalBest(finished, exerciseId, unit, timed)) return ''
     if (!beatsBest(set, [...finished, withoutSet], exerciseId, timed)) return ''
     const what = timed ? timeOfSet(set) : setLabel(convert(set.weight, set.unit, unit), set.reps, unit)
     return `New best: ${what}${exercise === current ? '' : ` · ${labelOf(exercise.id)}`}`
@@ -413,11 +425,12 @@ function Logger({
         </nav>
       )}
 
-      <div className="log-bar">
+      <div className={workout.restEndsAt === undefined ? 'log-bar' : 'log-bar log-bar-resting'}>
         <button
           type="button"
           className={main.plain ? 'btn log-main' : 'btn btn-primary log-main'}
           aria-label={main.label}
+          aria-disabled={held}
           onClick={tapMain}
         >
           <span>{main.text}</span>
@@ -445,10 +458,7 @@ function Logger({
               <button
                 type="button"
                 className="btn btn-primary btn-block"
-                onClick={(event) => {
-                  ignoreDoubleTap(event)
-                  tapFinish()
-                }}
+                onClick={(event) => ignoreDoubleTap(event, tapFinish())}
               >
                 Finish
               </button>
@@ -501,6 +511,8 @@ function Logger({
       {picking && (
         <ExercisePicker
           title={picking === 'add' ? undefined : `Swap ${picking.label}`}
+          suggestFor={picking === 'add' ? undefined : find(picking.swap)?.exerciseId}
+          inWorkout={workout.exercises.map((e) => e.exerciseId)}
           onPick={pick}
           onClose={() => setPicking(undefined)}
         />

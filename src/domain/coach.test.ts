@@ -1,5 +1,5 @@
 import type { Exercise, Routine, SetEntry, Unit, Workout } from '../types'
-import { advise, beatsBest, nextRoutine, setsPerMuscle, weekStart } from './coach'
+import { advise, beatsBest, firstWeekday, lastDone, newBests, nextRoutine, setsPerMuscle, targetOf, weekStart } from './coach'
 
 const DAY = 24 * 60 * 60_000
 const NOW = new Date(2026, 5, 15, 18).getTime()
@@ -35,6 +35,12 @@ describe('advise', () => {
     expect(after([set(90, 5), ...at(270, [12, 12])], 12)).toMatchObject({ kind: 'heavier', weight: 275 })
   })
 
+  it('says nothing about a weight too small to show in the unit', () => {
+    expect(after(at(0.5, [12, 12]), 12, 'kg')).toBeNull()
+    expect(after(at(0.5, [8, 12]), 12, 'kg')).toBeNull()
+    expect(after(at(0.5, [12, 12]), 12)).toMatchObject({ kind: 'reps', weight: 0.5 })
+  })
+
   it('holds after one set at the working weight', () => {
     const sets = [set(100, 12), set(105, 12), set(100, 12), set(85, 12)]
     expect(after(sets, 12)).toEqual({ kind: 'hold', weight: 105, unit: 'lb', reps: 12 })
@@ -45,9 +51,10 @@ describe('advise', () => {
     expect(after(at(15, [15, 18, 14]), 15)).toEqual({ kind: 'hold', weight: 15, unit: 'lb', reps: 15 })
   })
 
-  it('takes the most frequent reps as the target when there is none, the lower on a tie', () => {
+  it('takes the most frequent reps as the target when there is none, the higher on a tie', () => {
     expect(after(at(105, [12, 12, 15, 12]))).toEqual({ kind: 'heavier', weight: 110, unit: 'lb', reps: 12 })
-    expect(after(at(120, [10, 8]))).toEqual({ kind: 'heavier', weight: 125, unit: 'lb', reps: 8 })
+    expect(after(at(120, [10, 8]))).toEqual({ kind: 'hold', weight: 120, unit: 'lb', reps: 10 })
+    expect(after(at(135, [10, 8, 6]))).toEqual({ kind: 'hold', weight: 135, unit: 'lb', reps: 10 })
     // Warmups do not count.
     expect(after([set(45, 12), set(95, 12), set(135, 12), ...at(185, [5, 5])])).toEqual({
       kind: 'heavier',
@@ -57,16 +64,91 @@ describe('advise', () => {
     })
   })
 
-  it('keeps the target when its advice is followed, until the weight changes', () => {
+  it('lets no single odd set push the weight up or the target away', () => {
+    // A poor or failed first set.
+    for (const reps of [[5, 12, 12, 12], [0, 12, 12], [6, 12, 11], [7, 12, 10]])
+      expect(after(at(100, reps))).toEqual({ kind: 'hold', weight: 100, unit: 'lb', reps: 12 })
+    expect(afterAll(at(125, [12, 12, 12]), at(115, [6, 12, 11]))).toMatchObject({ kind: 'hold', weight: 115, reps: 12 })
+    // As many as possible on the last set.
+    expect(after(at(200, [5, 5, 5, 11]))).toMatchObject({ kind: 'heavier', weight: 205, reps: 5 })
+    expect(after(at(100, [12, 12, 25]))).toMatchObject({ kind: 'heavier', weight: 105, reps: 12 })
+  })
+
+  it('keeps the target when its advice is followed, also at the next weight', () => {
     const done = [at(15, [15, 15, 15])]
     expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 15, unit: 'lb', reps: 18 })
     done.push(at(15, [18, 18, 18]))
     expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 20, unit: 'lb', reps: 15 })
-    // A new weight sets its own target, here 12.
     done.push(at(20, [12, 12, 12]))
-    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 20, unit: 'lb', reps: 15 })
+    expect(afterAll(...done)).toEqual({ kind: 'hold', weight: 20, unit: 'lb', reps: 15 })
     done.push(at(20, [15, 15, 15]))
-    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 25, unit: 'lb', reps: 12 })
+    expect(afterAll(...done)).toEqual({ kind: 'reps', weight: 20, unit: 'lb', reps: 18 })
+    done.push(at(20, [18, 18, 18]))
+    expect(afterAll(...done)).toEqual({ kind: 'heavier', weight: 25, unit: 'lb', reps: 15 })
+  })
+
+  it('keeps a higher target after a small increase', () => {
+    const at120 = at(120, [12, 12, 12])
+    const stay = { kind: 'hold', weight: 125, reps: 12 }
+    expect(afterAll(at120, at(125, [8, 8, 8]))).toMatchObject(stay)
+    expect(afterAll(at120, at(125, [8, 8, 8]), at(125, [12, 12, 12]))).toMatchObject({ kind: 'heavier', weight: 130, reps: 12 })
+    // Also through several, when the advice to stay is ignored.
+    expect(afterAll(at120, at(125, [8, 8]), at(130, [6, 6]), at(135, [3, 3]))).toMatchObject({ ...stay, weight: 135 })
+    // Not a lower one.
+    expect(afterAll(at(120, [8, 8]), at(125, [12, 12]))).toMatchObject({ kind: 'heavier', weight: 130, reps: 12 })
+  })
+
+  it('sets a new target after a decrease, or an increase of more than one step and 10%', () => {
+    expect(afterAll(at(125, [12, 12, 12]), at(120, [8, 8, 8]))).toMatchObject({ kind: 'heavier', weight: 125, reps: 8 })
+    expect(afterAll(at(20, [20, 20, 20]), at(50, [12, 12, 12]))).toMatchObject({ kind: 'heavier', weight: 55, reps: 12 })
+    expect(afterAll(at(200, [12, 12]), at(220, [8, 8]))).toMatchObject({ kind: 'hold', reps: 12 })
+    expect(afterAll(at(200, [12, 12]), at(222.5, [8, 8]))).toMatchObject({ kind: 'heavier', reps: 8 })
+    expect(afterAll(at(20, [12, 12]), at(25, [8, 8]))).toMatchObject({ kind: 'hold', reps: 12 })
+    expect(afterAll(at(20, [12, 12]), at(27.5, [11, 11]))).toMatchObject({ kind: 'reps', reps: 14 })
+    expect(afterAll(at(10, [12, 12], 'kg'), at(12.5, [8, 8], 'kg'))).toMatchObject({ kind: 'hold', reps: 12 })
+  })
+
+  describe('followed for 30 sessions', () => {
+    /** Does three sets as advised, as far as the lifter can at that weight. The target is 12 from the start. */
+    function follow(canDo: (weight: number, session: number) => number) {
+      const all = [at(100, [12, 12, 12])]
+      const log: string[] = []
+      for (let session = 1; session <= 30; session++) {
+        const advice = afterAll(...all)
+        if (!advice || advice.kind === 'time') throw new Error('No advice')
+        const reps = Math.min(advice.reps, canDo(advice.weight, session))
+        const last = all.at(-1)!
+        // The rule that matters, without asking the code what the target is.
+        if (last.some((s) => s.reps < 12)) expect(advice.weight).toBe(last[0].weight)
+        all.push(at(advice.weight, [reps, reps, reps]))
+        log.push(`${last[0].weight} × ${last[0].reps}: ${advice.kind} ${advice.weight} × ${advice.reps}`)
+      }
+      return { log, weights: all.map(([s]) => s.weight) }
+    }
+
+    it('stays at a weight the lifter cannot do for the target', () => {
+      // 12 reps at 110, one less for each 2.5 lb more.
+      const { weights, log } = follow((weight) => Math.max(1, 12 - Math.ceil((weight - 110) / 2.5)))
+      expect(log[3]).toBe('115 × 10: hold 115 × 12')
+      expect(weights.slice(0, 4)).toEqual([100, 105, 110, 115])
+      expect(new Set(weights.slice(3))).toEqual(new Set([115]))
+    })
+
+    it('goes on once the lifter gets stronger', () => {
+      // One rep more every second session.
+      const { weights } = follow((weight, session) => 12 - Math.ceil((weight - 110 - session) / 2.5))
+      expect(weights.at(-1)).toBeGreaterThan(125)
+    })
+
+    it('keeps rising for a lifter who keeps up', () => {
+      const { weights } = follow(() => 100)
+      expect(weights).toEqual(weights.map((_, i) => 100 + 5 * i))
+    })
+  })
+
+  it('copes with a long history', () => {
+    const all = Array.from({ length: 20_000 }, (_, i) => at(100 + 5 * i, [i === 0 ? 12 : 8, 8]))
+    expect(afterAll(...all)).toMatchObject({ kind: 'hold', reps: 12 })
   })
 
   it('takes the target from the latest unbroken run at the working weight', () => {
@@ -74,8 +156,13 @@ describe('advise', () => {
     expect(afterAll(at(120, [6, 6]), at(125, [5, 5]), at(120, [8, 8]), last)).toMatchObject({ kind: 'heavier', reps: 8 })
     // The warmup at 120 does not make the session at 130 part of the run.
     expect(afterAll([set(120, 6), ...at(130, [6, 6])], last)).toMatchObject({ kind: 'heavier', reps: 10 })
-    // 54.5 kg shows as 120 lb but is 120.2 lb.
-    expect(afterAll(at(54.5, [6, 6], 'kg'), last)).toMatchObject({ kind: 'heavier', reps: 10 })
+  })
+
+  it('goes on after a change of unit, where the converted weight is rounded', () => {
+    // 54.5 kg is 120.2 lb.
+    expect(afterAll(at(120, [6, 6]), at(54.5, [10, 10], 'kg'))).toMatchObject({ kind: 'heavier', reps: 6 })
+    // One step up from there, which is a little more than 5 lb. Ten percent would be less.
+    expect(afterAll(at(25, [12, 12]), at(14, [8, 8], 'kg'))).toMatchObject({ kind: 'hold', reps: 12 })
   })
 
   it('never aims for zero reps', () => {
@@ -96,8 +183,9 @@ describe('advise', () => {
   })
 
   it('compares real weights and answers in the current unit', () => {
-    // 50 kg is 110.2 lb, so the two sets of 110 lb are not at the working weight.
-    expect(after([set(50, 12, 'kg'), ...at(110, [12, 12])], 12)).toEqual({ kind: 'hold', weight: 110, unit: 'lb', reps: 12 })
+    // 51 kg is 112.4 lb, so the two sets of 110 lb are not at the working weight.
+    expect(after([set(51, 12, 'kg'), ...at(110, [12, 12])], 12)).toEqual({ kind: 'hold', weight: 112.5, unit: 'lb', reps: 12 })
+    expect(after([set(50, 12, 'kg'), set(110, 12)], 12)).toEqual({ kind: 'heavier', weight: 115, unit: 'lb', reps: 12 })
     expect(after(at(100, [12, 12], 'kg'), 12)).toEqual({ kind: 'heavier', weight: 225.5, unit: 'lb', reps: 12 })
     // 22.6 kg shows as 50 lb but is 49.8 lb, so 5 lb is more than 10%.
     expect(after(at(22.6, [12, 12], 'kg'), 12)).toEqual({ kind: 'reps', weight: 50, unit: 'lb', reps: 15 })
@@ -197,6 +285,64 @@ describe('nextRoutine', () => {
   })
 })
 
+describe('lastDone', () => {
+  const routines = ['Push', 'Push - heavy'].map((name): Routine => ({ id: name, name, items: [] }))
+  const last = (...workouts: Workout[]) => routines.map((r) => lastDone(r, routines, workouts))
+
+  it('is the start of the latest workout that counts for the routine', () => {
+    expect(last(workout(5, 'Push'), workout(9, 'push: chest'), workout(7, 'Push'))).toEqual([9, undefined])
+    expect(last(workout(5, 'Push - heavy'), workout(4, 'Renamed', { routineId: 'Push' }))).toEqual([4, 5])
+  })
+
+  it('skips workouts without done sets', () => {
+    expect(last(workout(5, 'Push', { exercises: [] }), workout(6, 'Push', { status: 'active' }))).toEqual([undefined, undefined])
+  })
+})
+
+describe('targetOf', () => {
+  const target = (sets: SetEntry[], targetReps?: number, timed = false, days = 3) =>
+    targetOf([{ date: NOW - days * DAY, sets }], targetReps, timed, NOW)
+
+  it('is the one of the routine, or the one the advice goes by', () => {
+    expect(target(at(100, [8, 8, 6]), 12)).toBe(12)
+    expect(target(at(100, [8, 8, 6]))).toBe(8)
+    expect(target([hold(40), hold(45)], undefined, true)).toBe(45)
+  })
+
+  it('is unknown without recent history, unless the routine has one', () => {
+    expect(target([])).toBeNull()
+    expect(target(at(100, [8]), undefined, false, 29)).toBeNull()
+    expect(target(at(100, [8]), 12, false, 29)).toBe(12)
+    // The reps of a timed exercise mean nothing.
+    expect(target([], 12, true)).toBeNull()
+    expect(target([hold(0)], undefined, true)).toBeNull()
+  })
+})
+
+describe('firstWeekday', () => {
+  const withInfo = (info: object) =>
+    vi.stubGlobal('Intl', { ...Intl, Locale: class { maximize = () => ({ language: 'en', region: 'US', ...info }) } })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('comes from the locale, where 7 is Sunday', () => {
+    withInfo({ getWeekInfo: () => ({ firstDay: 7 }) })
+    expect(firstWeekday('x')).toBe(0)
+    withInfo({ weekInfo: { firstDay: 6 } })
+    expect(firstWeekday('x')).toBe(6)
+  })
+
+  it('is Sunday for American English and Monday otherwise when the browser cannot tell', () => {
+    for (const method of ['getWeekInfo', 'weekInfo'] as const) {
+      const had = Object.getOwnPropertyDescriptor(Intl.Locale.prototype, method)
+      if (had) Object.defineProperty(Intl.Locale.prototype, method, { value: undefined, configurable: true })
+      onTestFinished(() => void (had && Object.defineProperty(Intl.Locale.prototype, method, had)))
+    }
+    expect(firstWeekday('en-US')).toBe(0)
+    expect(firstWeekday('en-GB')).toBe(1)
+    expect(firstWeekday('es-US')).toBe(1)
+  })
+})
+
 describe('beatsBest', () => {
   const earlier = (...sets: SetEntry[]) => [workout(1, 'Old', { exercises: [{ exerciseId: 'row', sets }] })]
   const beats = (s: SetEntry, workouts: Workout[], timed = false) => beatsBest(s, workouts, 'row', timed)
@@ -223,9 +369,20 @@ describe('beatsBest', () => {
     expect(beats(set(95, 20), old)).toBe(false)
   })
 
-  it('compares mixed units by real weight', () => {
-    expect(beats(set(135, 1), earlier(set(61.2, 10, 'kg')))).toBe(true)
-    expect(beats(set(61.2, 10, 'kg'), earlier(set(135, 1)))).toBe(false)
+  it('compares mixed units by real weight, but for the rounding of a conversion', () => {
+    expect(beats(set(20.5, 10, 'kg'), earlier(set(45, 10)))).toBe(false)
+    expect(beats(set(20.5, 11, 'kg'), earlier(set(45, 10)))).toBe(true)
+    expect(beats(set(21.5, 1, 'kg'), earlier(set(45, 10)))).toBe(true)
+    expect(beats(set(47.5, 1), earlier(set(20.5, 10, 'kg')))).toBe(true)
+    // Each of the sets, not only the first of those that are as good as each other.
+    expect(beats(set(45.5, 10), earlier(set(20.5, 10, 'kg'), set(45, 10)))).toBe(false)
+  })
+
+  it('takes no account of sets without reps or time', () => {
+    expect(beats(set(200, 0), earlier(set(90, 10)))).toBe(false)
+    expect(beats(set(100, 5), earlier(set(90, 10), set(200, 0)))).toBe(true)
+    expect(beats(set(100, 5), earlier(set(200, 0)))).toBe(false)
+    expect(beats(hold(30), earlier(hold(0)), true)).toBe(false)
   })
 
   it('goes by reps at zero weight, until a set has weight', () => {
@@ -285,5 +442,81 @@ describe('setsPerMuscle', () => {
   it('includes the start of the period but not its end', () => {
     const workouts = [99, 100, 199, 200].map((time) => workout(time, 'Day 1'))
     expect(setsPerMuscle(workouts, exercises, 100, 200)).toEqual({ Back: 2 })
+  })
+})
+
+describe('newBests', () => {
+  const exercises: Exercise[] = ['row', 'squat', 'plank'].map((id) => ({
+    id,
+    name: id,
+    muscle: 'Back',
+    custom: false,
+    ...(id === 'plank' && { timed: true }),
+  }))
+  const did = (startedAt: number, sets: Record<string, SetEntry[]>, more: Partial<Workout> = {}) =>
+    workout(startedAt, 'Day 1', {
+      exercises: Object.entries(sets).map(([exerciseId, sets]) => ({ exerciseId, sets })),
+      ...more,
+    })
+  const bests = (...workouts: Workout[]) => Object.fromEntries(newBests(workouts, exercises))
+
+  it('counts each exercise once, and none for its first session', () => {
+    expect(
+      bests(
+        did(1, { row: [set(90, 10)], squat: [set(100, 5)] }),
+        did(2, { row: [set(95, 10), set(100, 10)], squat: [set(100, 6)], plank: [hold(60)] }),
+        did(3, { row: [set(100, 10)], squat: [set(95, 12)], plank: [hold(61)] }),
+      ),
+    ).toEqual({ w2: 2, w3: 1 })
+  })
+
+  it('counts an exercise once that is in the workout twice', () => {
+    const twice = workout(2, 'Day 1', {
+      exercises: [
+        { exerciseId: 'row', sets: [set(95, 10)] },
+        { exerciseId: 'row', sets: [set(100, 10)] },
+      ],
+    })
+    expect(bests(did(1, { row: [set(90, 10)] }), twice, did(3, { row: [set(97, 10)] }))).toEqual({ w2: 1 })
+  })
+
+  it('goes by date, whatever the order saved, and leaves the list given as it is', () => {
+    const workouts = [did(3, { row: [set(95, 10)] }), did(1, { row: [set(90, 10)] }), did(2, { row: [set(100, 10)] })]
+    expect(bests(...workouts)).toEqual({ w2: 1 })
+    expect(workouts.map((w) => w.startedAt)).toEqual([3, 1, 2])
+  })
+
+  it('takes neither of two workouts at the same time as the earlier one', () => {
+    const [a, b] = [did(2, { row: [set(95, 10)] }, { id: 'a' }), did(2, { row: [set(100, 10)] }, { id: 'b' })]
+    const first = did(1, { row: [set(90, 10)] })
+    expect(bests(first, a, b)).toEqual({ a: 1, b: 1 })
+    expect(bests(b, a, first)).toEqual({ a: 1, b: 1 })
+    expect(bests(a, b)).toEqual({})
+  })
+
+  it('compares weights across units, reps without weight, and the first weight as better', () => {
+    expect(bests(did(1, { row: [set(45, 5)] }), did(2, { row: [set(20.5, 5, 'kg')] }))).toEqual({})
+    expect(bests(did(1, { row: [set(45, 5)] }), did(2, { row: [set(21.5, 5, 'kg')] }))).toEqual({ w2: 1 })
+    expect(bests(did(1, { row: [set(0, 9)] }), did(2, { row: [set(0, 10)] }))).toEqual({ w2: 1 })
+    expect(bests(did(1, { row: [set(0, 20)] }), did(2, { row: [set(10, 3)] }), did(3, { row: [set(0, 30)] }))).toEqual({
+      w2: 1,
+    })
+  })
+
+  it('leaves out sets without reps', () => {
+    const [failed, first, more] = [did(1, { row: [set(200, 0)] }), did(2, { row: [set(90, 5)] }), did(3, { row: [set(95, 5), set(200, 0)] })]
+    expect(bests(failed, first, more)).toEqual({ w3: 1 })
+    expect(bests(first, did(4, { row: [set(200, 0)] }))).toEqual({})
+  })
+
+  it('leaves out undone sets, unfinished workouts and unknown exercises', () => {
+    expect(
+      bests(
+        did(1, { row: [set(90, 10)], gone: [set(10, 10)], squat: [{ ...set(50, 5), done: false }] }),
+        did(2, { row: [{ ...set(200, 10), done: false }], squat: [set(60, 5)] }),
+        did(3, { row: [set(150, 10)] }, { status: 'active' }),
+        did(4, { row: [set(95, 10)], gone: [set(20, 10)] }),
+      ),
+    ).toEqual({ w4: 1 })
   })
 })

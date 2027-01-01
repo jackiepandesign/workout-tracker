@@ -1,4 +1,4 @@
-import type { SetEntry } from '../types'
+import type { SetEntry, StoredWorkout } from '../types'
 import { db } from './db'
 import { MUSCLE_GROUPS, STARTER_EXERCISES } from './starterExercises'
 import {
@@ -14,6 +14,7 @@ import {
   previousSets,
   removeExercise,
   removeSet,
+  saveFinishedWorkout,
   saveRoutine,
   saveSettings,
   setCurrent,
@@ -724,5 +725,32 @@ describe('ids', () => {
     vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) })
 
     expect(new Set(Array.from({ length: 100 }, newId)).size).toBe(100)
+  })
+})
+
+describe('saving an edited workout', () => {
+  const edited = (w: StoredWorkout, weight: number): StoredWorkout => ({
+    ...w,
+    exercises: w.exercises.map((e) => ({ ...e, sets: e.sets.map((s) => ({ ...s, weight })) })),
+  })
+
+  it('replaces it as a whole', async () => {
+    const opened = await workout(await logBench(135, 8))
+    await saveFinishedWorkout(edited(opened, 145), opened)
+    expect(await workout(opened.id)).toStrictEqual(edited(opened, 145))
+  })
+
+  it('refuses an active or missing workout, one changed since, and one without sets', async () => {
+    const opened = await workout(await logBench(135, 8))
+    const activeId = await startWorkout()
+    await addExercise(activeId, 'squat')
+    const active = await workout(activeId)
+    const before = await db.workouts.toArray()
+    await expect(saveFinishedWorkout(edited(active, 5), active)).rejects.toThrow(/no longer/)
+    await expect(saveFinishedWorkout({ ...opened, id: 'gone' }, { ...opened, id: 'gone' })).rejects.toThrow(/no longer/)
+    await expect(saveFinishedWorkout(edited(opened, 5), edited(opened, 6))).rejects.toThrow(/changed/)
+    const empty = { ...opened, exercises: opened.exercises.map((e) => ({ ...e, sets: [] })) }
+    await expect(saveFinishedWorkout(empty, opened)).rejects.toThrow()
+    expect(await db.workouts.toArray()).toStrictEqual(before)
   })
 })

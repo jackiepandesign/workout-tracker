@@ -35,7 +35,8 @@
   font-size: 16px;
   line-height: 1.4;
 
-  /* Keeps a focused control clear of the bar at the bottom and the rest timer. */
+  /* Keeps a focused control clear of the status bar, the bar at the bottom and the rest timer. */
+  scroll-padding-top: env(safe-area-inset-top, 0px);
   scroll-padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-4));
 }
 
@@ -185,7 +186,8 @@ a {
   width: 100%;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
@@ -329,12 +331,6 @@ textarea {
   line-height: 1.25;
 }
 
-.summary {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* A line of equal-width buttons. */
 .actions {
   display: flex;
@@ -360,6 +356,23 @@ textarea {
   text-align: center;
 }
 
+/* A note at the end of a row, such as "In this workout". */
+.list-mark {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.rep-auto {
+  align-self: flex-start;
+}
+
+/* As wide as the row of sets above it. */
+.rep-target {
+  width: 14.375rem;
+}
+
 .back {
   align-self: flex-start;
   justify-content: flex-start;
@@ -367,9 +380,251 @@ textarea {
   padding-inline: 0;
 }
 
+/* A way back on the left and an action on the right. */
+.top-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: calc(-1 * var(--space-3));
+}
+
+.top-row > .btn-ghost {
+  margin-bottom: 0;
+  padding-inline: 0;
+}
+
+/* Stays at the top with Save, however long the workout is. From edge to edge, to hide what scrolls under it. */
+.edit-head {
+  position: sticky;
+  z-index: 5;
+  top: env(safe-area-inset-top, 0px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.edit-head > .top-row {
+  margin-bottom: 0;
+}
+
+/* Keeps a focused field clear of it. */
+:root:has(.edit-head) {
+  scroll-padding-top: calc(72px + env(safe-area-inset-top, 0px));
+}
+
+.edit-exercise {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* As tall and wide as the other fields on an iPhone too. */
+.input[type='date'] {
+  appearance: none;
+}
+
+.input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .error {
   color: var(--danger);
   font-weight: 600;
+}
+
+/* For screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Home */
+
+/* The one thing to do on a screen. */
+.btn-large {
+  min-height: 56px;
+  font-size: 1.1875rem;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.active-progress {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.active-progress + .muted {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.next-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.next-heading {
+  min-width: 0;
+}
+
+.next-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Its text lines up with the title and the edge of the card. */
+.next-edit {
+  flex: none;
+  margin: -10px calc(-1 * var(--space-3)) -10px 0;
+  padding-inline: var(--space-3);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-amount {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.routine-heading {
+  font-size: inherit;
+}
+
+.routine-heading .list-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.routine-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.chevron {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[aria-expanded='true'] > .chevron {
+  transform: rotate(180deg);
+}
+
+/* A little wider than the page's text, so that the days are 48px wide on a 360px phone. */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0;
+  list-style: none;
+}
+
+/* Too narrow for 7 days of 48px in a row. */
+@media (max-width: 359px) {
+  .week {
+    grid-template-columns: repeat(4, 1fr);
+    row-gap: var(--space-2);
+  }
+}
+
+.week-day {
+  position: relative;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  height: 100%;
+  min-height: 64px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.day-name {
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.week-today .day-name {
+  color: var(--text);
+  font-weight: 750;
+}
+
+.day-number {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.week-today .day-number {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* A border, because forced colors drop shadows and backgrounds. */
+.day-done .day-number {
+  border: 2px solid var(--accent);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.day-done:active .day-number {
+  background: var(--border);
+}
+
+.day-count {
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 /* Full-screen dialog */
@@ -422,6 +677,15 @@ textarea {
 :root:has(.log-bar) {
   --bar-height: 72px;
   --bar-total: calc(var(--bar-height) + var(--safe-bottom) + var(--keyboard, 0px));
+}
+
+/* As much room as there is for the open set and the exercise's name. */
+:root:has(.log-bar) {
+  scroll-padding-bottom: calc(var(--bar-total) + var(--space-2));
+}
+
+:root:has(.log-bar-resting) {
+  scroll-padding-bottom: calc(var(--bar-total) + var(--rest-height) + var(--space-2));
 }
 
 /* The keyboard already covers the home indicator. */
@@ -512,6 +776,12 @@ textarea {
 
 .exercise > .note-field {
   margin-block: 0;
+}
+
+@media (max-height: 600px) {
+  .screen:has(.log-bar) .exercise {
+    gap: var(--space-2);
+  }
 }
 
 .exercise-title {
@@ -675,7 +945,7 @@ textarea {
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
 }
 
-.stepper > .btn:last-child {
+.stepper > .btn:last-of-type {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
@@ -862,10 +1132,211 @@ textarea {
 
 /* History and progress */
 
+.month-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.month-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.month-head svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* As the week on the home screen, a little wider than the page's text. */
+.month {
+  width: calc(100% + 2 * var(--space-1));
+  margin: 0 calc(-1 * var(--space-1));
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+/* From edge to edge, for days as wide as they can be. */
+@media (max-width: 359px) {
+  .month {
+    width: calc(100% + 2 * var(--space-4));
+    margin-inline: calc(-1 * var(--space-4));
+  }
+}
+
+.month th,
+.month td {
+  padding: 0;
+}
+
+.month th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* Room for the count in every week, so that all are equally tall. */
+.month .day {
+  width: 100%;
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.month .day-done {
+  cursor: pointer;
+}
+
+.month .day-count {
+  margin-top: -2px;
+}
+
+.month-today .day-number {
+  color: var(--text);
+  font-weight: 750;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.day[aria-expanded='true'] .day-number {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.day-workouts .list-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.month .day-workouts {
+  padding: var(--space-1) var(--space-1) var(--space-3);
+}
+
+@media (max-width: 359px) {
+  .month .day-workouts {
+    padding-inline: var(--space-4);
+  }
+}
+
+/* The numbers line up under their headings; the bars take the width that is left. */
+.muscles {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.muscles th,
+.muscles td {
+  padding: 0;
+  font-weight: 400;
+}
+
+.muscles thead th {
+  padding-bottom: var(--space-2);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  vertical-align: top;
+}
+
+.muscles td,
+.muscles thead th + th {
+  width: 4.75em;
+  padding-left: var(--space-2);
+  text-align: right;
+}
+
+.muscles tbody td:last-child {
+  color: var(--muted);
+}
+
+.muscles tbody td:nth-child(2) {
+  font-weight: 700;
+}
+
+.muscle {
+  display: grid;
+  grid-template-columns: 5.25em 1fr;
+  align-items: center;
+  min-height: 36px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* Starts at the zero line, unbroken from the first muscle to the last. */
+.muscle-bars {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: center;
+  gap: 2px;
+  border-left: 1px solid var(--border);
+}
+
+.muscle-bar,
+.muscle-key {
+  background: var(--border-strong);
+}
+
+.muscle-bar {
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+}
+
+.muscle-key {
+  display: block;
+  width: 20px;
+  height: 8px;
+  margin: 0 0 var(--space-1) auto;
+  border-radius: 0 4px 4px 0;
+}
+
+.muscle-this {
+  background: var(--accent);
+}
+
+/* System colors are kept, where others would be dropped. */
+@media (forced-colors: active) {
+  .muscle-bar,
+  .muscle-key {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .muscle-this {
+    background: CanvasText;
+  }
+}
+
+.history,
+.history-months {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.history-bests {
+  color: var(--text);
+  font-weight: 650;
+}
+
 .card-title > a {
   display: flex;
   align-items: center;
   min-height: var(--tap);
+  /* Takes no more space than a title without a link. */
+  margin-block: calc((1.25em - var(--tap)) / 2);
+  text-decoration: none;
 }
 
 .set-list {

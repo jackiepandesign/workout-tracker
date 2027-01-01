@@ -1,8 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState, type FormEvent } from 'react'
+import { ignoreDoubleTap } from '../components/doubleTap'
 import ExercisePicker from '../components/ExercisePicker'
 import { NoteField } from '../components/NoteField'
 import Question from '../components/Question'
+import RepTarget from '../components/RepTarget'
 import { db } from '../data/db'
 import { deleteRoutine, newId, saveRoutine } from '../data/store'
 import { exerciseLabels } from '../domain/labels'
@@ -20,7 +22,15 @@ export default function RoutineEditor({ id }: { id?: string }) {
   const [found, setFound] = useState<{ routine?: Routine }>()
 
   useEffect(() => {
-    if (id !== undefined) db.routines.get(id).then((routine) => setFound({ routine }))
+    if (id === undefined) return
+    db.routines.get(id).then(
+      (routine) => setFound({ routine }),
+      (e) =>
+        // For the LoadBoundary around the screen.
+        setFound(() => {
+          throw e
+        }),
+    )
   }, [id])
 
   if (id === undefined) return <RoutineForm />
@@ -53,9 +63,9 @@ function RoutineForm({ saved }: { saved?: Routine }) {
   const draft: Routine = {
     id: routineId,
     name: name.trim(),
-    items: items.map(({ exerciseId, targetSets, note = '' }) => {
+    items: items.map(({ exerciseId, targetSets, targetReps, note = '' }) => {
       const cleaned = cleanNote(note)
-      return { exerciseId, targetSets, ...(cleaned && { note: cleaned }) }
+      return { exerciseId, targetSets, ...(targetReps !== undefined && { targetReps }), ...(cleaned && { note: cleaned }) }
     }),
   }
   const draftText = JSON.stringify(draft)
@@ -80,6 +90,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
 
   function setTarget(index: number, targetSets: number) {
     change(items.map((item, i) => (i === index ? { ...item, targetSets } : item)))
+  }
+
+  function setTargetReps(index: number, targetReps: number | undefined) {
+    change(items.map((item, i) => (i === index ? { ...item, targetReps } : item)))
   }
 
   function setNote(index: number, note: string) {
@@ -176,6 +190,10 @@ function RoutineForm({ saved }: { saved?: Routine }) {
                 +
               </button>
             </div>
+            {/* Not before it is known whether the exercise is timed, which has no reps. */}
+            {exercises && !exercises.find((e) => e.id === item.exerciseId)?.timed && (
+              <RepTarget exercise={labels[i]} value={item.targetReps} onChange={(reps) => setTargetReps(i, reps)} />
+            )}
             <div className="actions">
               <button
                 type="button"
@@ -199,7 +217,11 @@ function RoutineForm({ saved }: { saved?: Routine }) {
                 type="button"
                 className="btn btn-danger"
                 aria-label={`Remove ${labels[i]}`}
-                onClick={() => change(items.filter((_, j) => j !== i))}
+                onClick={(event) => {
+                  // The next exercise's Remove may come up in the same place.
+                  ignoreDoubleTap(event)
+                  change(items.filter((_, j) => j !== i))
+                }}
               >
                 Remove
               </button>

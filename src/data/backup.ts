@@ -1,5 +1,5 @@
 import type { Exercise, Routine, Settings, StoredWorkout } from '../types'
-import { MAX_SECONDS, MAX_TARGET_REPS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
+import { dayValue, MAX_SECONDS, MAX_TARGET_REPS, MIN_SECONDS, NOTE_MAX } from '../domain/workout'
 import { db } from './db'
 import { ensureSeeded, readSettings } from './store'
 
@@ -36,8 +36,7 @@ export function exportBackup(): Promise<string> {
 
 /** workout-backup-YYYY-MM-DD.json, by the date on the device. */
 export function backupFileName(now = new Date()): string {
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `workout-backup-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`
+  return `workout-backup-${dayValue(now.getTime())}.json`
 }
 
 /** Replaces all data with the file's. A file that cannot be read in full, or a failed write, changes nothing. */
@@ -104,7 +103,9 @@ export function parseBackup(json: string): Backup {
     // The routine may have been deleted since.
     check(workout.routineId === undefined || isText(workout.routineId))
     const entries = list(workout.exercises)
-    check(workout.currentId === undefined || entries.some((entry) => entry.id === workout.currentId))
+    check(workout.currentId === undefined || isText(workout.currentId))
+    // It only says what to show, so a wrong one is no reason to refuse the data.
+    if (!entries.some((entry) => entry.id === workout.currentId)) delete workout.currentId
     for (const entry of entries) {
       addId(entryIds, entry.id)
       check(knownExercise(entry.exerciseId))

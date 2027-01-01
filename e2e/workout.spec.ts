@@ -1,17 +1,23 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import {
+  answer,
+  button,
+  collectErrors,
+  doneButton,
+  doneLine,
+  field,
+  heading,
+  logSet,
+  newVersionWaits,
+  restTimer,
+  returnToApp,
+  serviceWorkerReady,
+  settled,
+  tab,
+  type,
+  updateMessage,
+} from './helpers'
 import { serveSubfolder } from './server'
-
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
-const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
-const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name })
-const restTimer = (page: Page) => page.getByRole('region', { name: 'Rest timer' })
-const updateMessage = (page: Page) => page.getByText('A new version is ready.')
-
-async function type(page: Page, name: string, value: string) {
-  await field(page, name).fill(value)
-  await field(page, name).press('Enter')
-}
 
 async function pickExercise(page: Page, opener: string, exercise: string) {
   await button(page, opener).click()
@@ -21,29 +27,10 @@ async function pickExercise(page: Page, opener: string, exercise: string) {
 /** Starts an empty workout with one exercise. */
 async function startWith(page: Page, exercise: string) {
   await button(page, 'Start empty workout').click()
+  // A second tap in the same place is ignored for a moment.
+  await settled(page)
   await pickExercise(page, 'Add exercise', exercise)
   await expect(heading(page, exercise)).toBeVisible()
-}
-
-// The button at the bottom ignores taps for half a second after it has changed, and so does the whole screen after
-// moving on by itself.
-const settled = (page: Page) => page.waitForTimeout(600)
-
-const doneButton = (page: Page, set: number, exercise: string) => button(page, `Done · set ${set}, ${exercise}`)
-const doneLine = (page: Page, set: number) => button(page, new RegExp(`^Set ${set}, done: `))
-
-/** Marks the set that is open done. */
-async function logSet(page: Page, set: number, exercise: string) {
-  await settled(page)
-  await doneButton(page, set, exercise).click()
-  await expect(doneButton(page, set, exercise)).toBeHidden()
-}
-
-/** Answers a question, which ignores taps just after it has come up. */
-async function answer(page: Page, name: string) {
-  await expect(button(page, name)).toBeVisible()
-  await settled(page)
-  await button(page, name).click()
 }
 
 async function openList(page: Page) {
@@ -60,25 +47,6 @@ async function finish(page: Page) {
   await button(page, 'Finish').click()
   await answer(page, 'Finish workout')
   await expect(heading(page, 'History')).toBeVisible()
-}
-
-const serviceWorkerReady = (page: Page) =>
-  page.evaluate(async () => {
-    const { active } = await navigator.serviceWorker.ready
-    if (active!.state === 'activated') return
-    await new Promise((done) => active!.addEventListener('statechange', done, { once: true }))
-  })
-
-/** What the browser reports when the app comes back from the background. */
-const returnToApp = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
-  })
-  return errors
 }
 
 // Made-up data with long texts, so that the layout is tested at its fullest.
@@ -162,7 +130,10 @@ async function restore(page: Page, json: string) {
   await settled(page)
 }
 
-/** No sideways scrolling, and every visible control at least 48 px high and wide. */
+/**
+ * No sideways scrolling, and every visible control at least 48 px high and wide. Only the days of the calendar may be
+ * 44 px wide, and only where seven of 48 px do not fit.
+ */
 async function expectPhoneLayout(page: Page, name: string) {
   const problems = await page.evaluate(() => {
     const found: string[] = []
@@ -176,8 +147,9 @@ async function expectPhoneLayout(page: Page, name: string) {
     for (const control of document.querySelectorAll<HTMLElement>(controls)) {
       if (!control.checkVisibility()) continue
       const { width, height } = control.getBoundingClientRect()
-      // Rounding can leave a hair less than 48.
-      if (Math.min(width, height) < 47.9) {
+      const leastWidth = root.clientWidth < 7 * 48 && control.matches('.month .day') ? 44 : 48
+      // Rounding can leave a hair less.
+      if (width < leastWidth - 0.1 || height < 47.9) {
         const label = control.getAttribute('aria-label') ?? control.textContent
         found.push(`${control.tagName} "${label}" is ${width} × ${height}`)
       }
@@ -220,6 +192,279 @@ test('keeps a routine workout through a reload and shows it in History', async (
   await finish(page)
   await page.getByRole('link', { name: /Push day/ }).click()
   await expect(page.getByText('135 lb × 8')).toBeVisible()
+})
+
+/** Made-up routines "Day 1" and so on, and finished workouts as [started at, routine number]. */
+function plan(days: number, workouts: [number, number][] = [], exercise = 'bench-press') {
+  return JSON.stringify({
+    ...JSON.parse(madeUpBackup()),
+    exercises: [
+      { id: 'bench-press', name: 'Bench press', muscle: 'Chest', custom: false },
+      { id: 'long', name: LONG_NAME, muscle: 'Chest', custom: true },
+      { id: 'word', name: 'Supercalifragilisticexpialidocious-press', muscle: 'Chest', custom: true },
+    ],
+    routines: Array.from({ length: days }, (_, i) => ({
+      id: `day-${i + 1}`,
+      name: `Day ${i + 1}`,
+      items: [{ exerciseId: exercise, targetSets: 1, targetReps: 12 }],
+    })),
+    workouts: workouts.map(([startedAt, day], i) => ({
+      id: `done-${i}`,
+      name: `Day ${day}`,
+      status: 'finished',
+      startedAt,
+      exercises: [
+        { id: `e${i}`, exerciseId: exercise, sets: [{ id: `s${i}`, weight: 100, unit: 'lb', reps: 12, done: true }] },
+      ],
+    })),
+  })
+}
+
+test('guides from one routine to the next', async ({ page }) => {
+  await restore(page, plan(3, [[Date.now() - 8 * 86_400_000, 1]]))
+  await page.goto('./#/workout')
+  await expect(heading(page, 'Next up: Day 2')).toBeVisible()
+  await expect(heading(page, 'No workouts yet this week')).toBeVisible()
+  // The second tap must not land on the logging screen.
+  await doubleTap(page, button(page, 'Start Day 2'), 200)
+  await expect(doneButton(page, 1, 'Bench press')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Back' }).click()
+  await expect(page.getByText('0 of 1 set done')).toBeVisible()
+  await expect(button(page, /^Start/)).toHaveCount(0)
+  await settled(page)
+  await page.getByRole('link', { name: 'Resume Day 2' }).click()
+  await logSet(page, 1, 'Bench press')
+  await settled(page)
+  await button(page, 'Finish').click()
+  await expect(heading(page, 'History')).toBeVisible()
+
+  await tab(page, 'Workout').click()
+  await expect(heading(page, 'Next up: Day 3')).toBeVisible()
+  await expect(heading(page, '1 workout this week')).toBeVisible()
+  await page.getByRole('link', { name: /, today: Day 2$/ }).click()
+  await expect(heading(page, 'Day 2')).toBeVisible()
+})
+
+test.describe('the week', () => {
+  const firstDay = (page: Page) => page.getByRole('main').locator('ol > li').first()
+
+  for (const [locale, first] of [
+    ['en-US', 'Sunday, June 14'],
+    ['en-GB', 'Monday 15 June'],
+  ]) {
+    test(`starts on the first weekday of ${locale} and moves on at midnight`, async ({ browser }) => {
+      const context = await browser.newContext({ locale })
+      const page = await context.newPage()
+      // A Wednesday.
+      await page.clock.install({ time: new Date(2026, 5, 17, 23, 58) })
+      await page.goto('./')
+      await expect(firstDay(page)).toContainText(first)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('17')
+      await page.clock.runFor(3 * 60_000)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('18')
+
+      // Days in the background, where timers stand still.
+      await page.clock.setSystemTime(new Date(2026, 5, 23, 8))
+      await returnToApp(page)
+      await expect(page.getByRole('listitem').filter({ hasText: 'Today' })).toContainText('23')
+      await expect(firstDay(page)).not.toContainText(first)
+      await context.close()
+    })
+  }
+})
+
+for (const [width, height] of [
+  [320, 568],
+  [360, 640],
+  [390, 844],
+]) {
+  test(`home fits a full week, many routines and long names at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.clock.setFixedTime(new Date(2026, 5, 20, 12))
+    // One on each day of the week, and two on the last.
+    const workouts = [14, 15, 16, 17, 18, 19, 20, 20].map((day, i): [number, number] => [
+      new Date(2026, 5, day, 8 + i).getTime(),
+      8,
+    ])
+    const full = JSON.parse(plan(8, workouts, 'long'))
+    full.routines[0].name = `Day 1: ${LONG_NAME}`
+    full.routines[0].items.push({ exerciseId: 'word', targetSets: 10, targetReps: 100 })
+    full.routines[7].name = `Day 8: ${'Chest'.repeat(12)}`
+    await restore(page, JSON.stringify(full))
+    await page.goto('./#/workout')
+    await expect(heading(page, '8 workouts this week')).toBeVisible()
+    await expect(button(page, /^Start Day 1/)).toBeInViewport({ ratio: 1 })
+    await expectPhoneLayout(page, 'home')
+    await button(page, /^Day 8/).click()
+    await expect(page.getByRole('link', { name: /^Edit Day 8/ })).toBeVisible()
+    await expectPhoneLayout(page, 'home, routine open')
+    await page.getByRole('link', { name: 'Saturday, June 20, today: 2 workouts, latest Day 8' }).click()
+    await expect(page).toHaveURL(/#\/history\/done-7$/)
+  })
+}
+
+test('shows a logged workout in the calendar and the counts, and opens it from there', async ({ page }) => {
+  // A Wednesday; the week starts on Sunday the 14th.
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  const at = (day: number, hour: number, month = 5) => new Date(2026, month, day, hour).getTime()
+  await restore(page, plan(2, [[at(10, 18), 1], [at(16, 7), 2], [at(28, 18, 3), 1]]))
+  await tab(page, 'History').click()
+  const calendar = page.getByRole('region', { name: 'June 2026' })
+  const chest = page.getByRole('row', { name: /^Chest/ })
+  await expect(calendar).toContainText('2 workouts')
+  await expect(chest.getByRole('cell')).toHaveText(['1', '1'])
+  await expect(calendar.getByText('17', { exact: true })).toBeVisible()
+  await expect(calendar.getByRole('link', { name: /^Wednesday, June 17/ })).toHaveCount(0)
+
+  await tab(page, 'Workout').click()
+  await button(page, 'Start Day 1').click()
+  await type(page, 'Weight, Bench press set 1', '135')
+  await logSet(page, 1, 'Bench press')
+  await settled(page)
+  await button(page, 'Finish').click()
+
+  await expect(calendar).toContainText('3 workouts')
+  await expect(chest.getByRole('cell')).toHaveText(['2', '1'])
+  await expect(page.getByRole('link', { name: /^Day 1.*Jun 17.*1 new best$/ })).toBeVisible()
+
+  // Fast taps go back a month each, as far as the first with a workout.
+  for (let i = 0; i < 2; i++) await button(page, 'Previous month').tap()
+  await expect(page.getByRole('region', { name: 'April 2026' })).toContainText('1 workout')
+  for (let i = 0; i < 2; i++) await button(page, 'Next month').tap()
+
+  await calendar.getByRole('link', { name: 'Wednesday, June 17, today, 1 workout' }).click()
+  await expect(heading(page, 'Day 1')).toBeVisible()
+  await expect(page.getByText('135 lb × 12')).toBeVisible()
+})
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+]) {
+  test(`history fits full weeks, long names and hundreds of workouts at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.clock.setFixedTime(new Date(2026, 4, 31, 12))
+    const day = (back: number, hour: number) => new Date(2026, 4, 31 - back, hour).getTime()
+    const daily = Array.from({ length: 300 }, (_, i): [number, number] => [day(i, 7), 1])
+    const full = JSON.parse(plan(1, [...daily, [day(0, 9), 1]], 'long'))
+    full.workouts.at(-1).name = 'Chest'.repeat(12)
+    full.workouts.at(-1).finishedAt = day(0, 10)
+    await restore(page, JSON.stringify(full))
+    await tab(page, 'History').click()
+    // May 2026 takes 6 weeks.
+    await expect(page.getByRole('region', { name: 'May 2026' })).toContainText('32 workouts')
+    await expect(page.getByRole('link', { name: /^Day 1/ })).toHaveCount(300)
+    await expectPhoneLayout(page, 'history, full')
+    await button(page, 'Sunday, May 31, today, 2 workouts').tap()
+    const names = page.getByRole('list', { name: 'Sunday, May 31' }).getByRole('link')
+    await expect(names).toHaveText(['Day 1', /^(Chest){12}9:00\sAM$/])
+    await expectPhoneLayout(page, 'history, day open')
+    await names.first().click()
+    await expect(page).toHaveURL(/#\/history\/done-0$/)
+  })
+}
+
+test('goes back from a workout to the month and the place in the list', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  const daily = Array.from({ length: 300 }, (_, i): [number, number] => [new Date(2026, 5, 17 - i, 7).getTime(), 1])
+  // Names of one to three lines, so that the rows differ in height.
+  const long = JSON.parse(plan(1, daily))
+  long.workouts.forEach((w: { name: string }, i: number) => (w.name = `Day ${i} ${'and more '.repeat((i % 3) * 6)}`))
+  await restore(page, JSON.stringify(long))
+  await tab(page, 'History').click()
+  await button(page, 'Previous month').tap()
+  await expect(page.getByRole('region', { name: 'May 2026' })).toBeVisible()
+
+  const row = page.getByRole('link', { name: /^Day 220 / })
+  const backs = [() => page.getByRole('link', { name: 'All workouts' }).click(), () => page.goBack()]
+  for (const [i, back] of backs.entries()) {
+    await row.evaluate((el, i) => el.scrollIntoView({ block: i === 0 ? 'center' : 'end' }), i)
+    // Clear of the tab bar.
+    await page.mouse.wheel(0, 150)
+    await settled(page)
+    const { y } = await box(row)
+    await row.click()
+    await expect(heading(page, 'All workouts')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'All workouts' })).toBeInViewport()
+    await back()
+    await expect(row).toBeInViewport()
+    await settled(page)
+    expect(Math.abs((await box(row)).y - y)).toBeLessThan(2)
+    await expect(page.getByRole('region', { name: 'May 2026' })).toHaveCount(1)
+  }
+
+  await row.click()
+  await tab(page, 'History').click()
+  await expect(page.getByRole('region', { name: 'June 2026' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0)
+})
+
+test('edits a past workout and shows the change everywhere, also after a reload', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  const on = (day: number) => new Date(2026, 5, day, 7, 30).getTime()
+  await restore(page, plan(2, [[on(9), 1], [on(11), 2]]))
+  await page.goto('./#/history/done-1')
+  await page.getByRole('link', { name: 'Edit workout' }).click()
+  await button(page, 'Set 1: 100 lb × 12').click()
+  await field(page, 'Weight, Bench press set 1').fill('122.5')
+  // Before the other workout, so that the rotation changes too.
+  await page.getByLabel('Date').fill('2026-06-08')
+  // Save is in the place of Edit, where the second tap of a double tap is ignored.
+  await settled(page)
+  await button(page, 'Save').click()
+  await expect(page.getByText('122.5 lb × 12')).toBeVisible()
+
+  for (const reloaded of [false, true]) {
+    if (reloaded) await page.reload()
+    await expect(page.getByText('122.5 lb × 12')).toBeVisible()
+    await expect(page.getByText('Mon, Jun 8, 2026')).toBeVisible()
+
+    await tab(page, 'History').click()
+    await expect(page.getByRole('link', { name: 'Monday, June 8, 1 workout' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /June 11/ })).toHaveCount(0)
+    await expect(page.getByRole('list', { name: 'June 2026' }).getByRole('link').first()).toContainText('Day 1')
+
+    await page.goto('./#/exercise/bench-press')
+    const best = page.getByRole('region', { name: 'Personal best' })
+    await expect(best).toContainText('122.5 lb × 12')
+    await expect(best).toContainText('Jun 8, 2026')
+    await expect(page.getByRole('img', { name: /per workout/ })).toHaveAccessibleName(/122\.5 lb/)
+
+    await tab(page, 'Workout').click()
+    await expect(heading(page, 'Next up: Day 2')).toBeVisible()
+    await page.goto('./#/history/done-1')
+  }
+})
+
+test('keeps the field being edited clear of Save and the keyboard, and Save in view', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await restore(page, madeUpBackup(599))
+  await page.goto('./#/history/finished-3/edit')
+  await button(page, 'Add set to Plank').click()
+  // As the browser does when the keyboard takes its place.
+  await page.setViewportSize({ width: 320, height: 300 })
+  const time = field(page, 'Time, Plank set 3')
+  await time.click()
+  await settled(page)
+  const [input, save, tabs] = await Promise.all([box(time), box(button(page, 'Save')), box(page.getByRole('navigation'))])
+  expect(save.y).toBeGreaterThanOrEqual(0)
+  expect(input.y).toBeGreaterThanOrEqual(save.y + save.height)
+  expect(input.y + input.height).toBeLessThanOrEqual(tabs.y)
+})
+
+test('marks worked days also in forced colors', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.clock.setFixedTime(new Date(2026, 5, 17, 12))
+  await restore(page, plan(1, [[new Date(2026, 5, 16, 7).getTime(), 1]]))
+  for (const path of ['workout', 'history']) {
+    await page.goto(`./#/${path}`)
+    await expect(page.getByRole('link', { name: /^Tuesday, June 16/ })).toBeVisible()
+    const borders = await page
+      .locator('.day-number')
+      .evaluateAll((days) => days.filter((day) => getComputedStyle(day).borderTopWidth !== '0px').map((day) => day.textContent))
+    expect(borders, path).toEqual(['16'])
+  }
 })
 
 test('stores a number and a note being typed when the app is hidden, and typing can go on', async ({ page }) => {
@@ -328,6 +573,32 @@ test('works with the network off', async ({ page, context }) => {
   expect(page.url()).toMatch(/#\/workout\/active$/)
   await returnToApp(page)
   await logSetAcrossReloads(page)
+  expect(errors).toEqual([])
+})
+
+test('opens every screen with the network off', async ({ page, context }) => {
+  await restore(page, madeUpBackup(599))
+  await serviceWorkerReady(page)
+  const errors = collectErrors(page)
+  await context.setOffline(true)
+  for (const [path, shown] of [
+    ['workout', page.getByRole('link', { name: /^Resume Upper/ })],
+    ['workout/active', doneButton(page, 2, LONG_NAME)],
+    ['routine/new', heading(page, 'New routine')],
+    ['routine/upper', heading(page, 'Edit routine')],
+    ['history', heading(page, 'Sets per muscle')],
+    ['history/finished-0', button(page, 'Delete workout')],
+    ['history/finished-0/edit', heading(page, 'Edit workout')],
+    ['exercises', page.getByRole('link', { name: LONG_NAME })],
+    ['exercise/long', heading(page, 'Recent sessions')],
+    ['settings', button(page, 'Export backup')],
+  ] as const) {
+    await page.goto(`./#/${path}`)
+    // The editor of a workout takes a moment to let go, and a reload before that opens it again.
+    await expect(shown, path).toBeVisible()
+    await page.reload()
+    await expect(shown, `${path} after a reload`).toBeVisible()
+  }
   expect(errors).toEqual([])
 })
 
@@ -445,9 +716,26 @@ test.describe('a new version', () => {
 
   test('is not offered while a routine is being edited, which a reload would lose', async ({ page }) => {
     await page.goto(`${server.url}#/routine/new`)
+    await page.reload()
     server.publishNewVersion()
     await returnToApp(page)
-    await page.waitForFunction(async () => (await navigator.serviceWorker.ready).waiting)
+    await newVersionWaits(page)
+    await expect(updateMessage(page)).toBeHidden()
+    await page.getByRole('link', { name: 'Back' }).click()
+    await expect(updateMessage(page)).toBeVisible()
+  })
+
+  test('is not offered while a past workout is being edited', async ({ page }) => {
+    await page.goto(`${server.url}#/settings`)
+    await chooseBackup(page, madeUpBackup())
+    await answer(page, 'Replace everything')
+    await expect(page.getByText('Backup restored.')).toBeVisible()
+    await page.goto(`${server.url}#/history/finished-3/edit`)
+    await page.reload()
+    await expect(heading(page, 'Edit workout')).toBeVisible()
+    server.publishNewVersion()
+    await returnToApp(page)
+    await newVersionWaits(page)
     await expect(updateMessage(page)).toBeHidden()
     await page.getByRole('link', { name: 'Back' }).click()
     await expect(updateMessage(page)).toBeVisible()
@@ -564,6 +852,12 @@ for (const width of [320, 390]) {
       await check('routine')
       await button(page, 'Add note to Plank').click()
       await check('routine, note')
+      await button(page, `Reps: auto, ${LONG_NAME}`).click()
+      await check('routine, reps')
+      // The second tap of a double tap is ignored there for a moment.
+      await settled(page)
+      await button(page, `Increase reps for ${LONG_NAME}`).click()
+      await expect(field(page, `Reps for ${LONG_NAME}`)).toHaveValue('12')
       await button(page, 'Fewer sets for Plank').click()
       await page.getByRole('link', { name: 'Back' }).click()
       await expect(button(page, 'Keep editing')).toBeVisible()
@@ -593,6 +887,25 @@ for (const width of [320, 390]) {
       await page.getByRole('link', { name: /^Upper/ }).first().click()
       await expect(button(page, 'Delete workout')).toBeVisible()
       await check('past workout')
+      await page.getByRole('link', { name: 'Edit workout' }).click()
+      await expect(heading(page, 'Edit workout')).toBeVisible()
+      await check('edit workout')
+      await button(page, 'Set 2: 1117.5 lb × 12').click()
+      await check('edit workout, open set')
+      await button(page, 'Add set to Plank').click()
+      await check('edit workout, open timed set')
+      await button(page, 'Remove exercise Plank').click()
+      await check('edit workout, remove question')
+      await page.getByLabel('Date').fill('')
+      await settled(page)
+      await button(page, 'Save').click()
+      await expect(page.getByRole('alert')).toBeInViewport()
+      await check('edit workout, error')
+      await page.getByRole('link', { name: 'Back' }).click()
+      await expect(button(page, 'Keep editing')).toBeInViewport()
+      await check('edit workout, discard question')
+      await answer(page, 'Discard')
+      await expect(button(page, 'Delete workout')).toBeVisible()
       await button(page, 'Delete workout').click()
       await check('past workout, delete question')
 
@@ -605,6 +918,17 @@ for (const width of [320, 390]) {
       await button(page, 'New exercise').click()
       await expect(page.getByRole('checkbox', { name: 'Timed' })).toBeVisible()
       await check('exercises, new exercise')
+
+      // Made to fail, as when the phone cannot read its storage.
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.get = IDBObjectStore.prototype.getAll = () => {
+          throw new Error('made up')
+        }
+      })
+      await page.goto('./#/routine/upper')
+      await expect(button(page, 'Try again')).toBeVisible()
+      await check('could not be loaded')
+      await page.reload()
 
       for (const path of ['routine', 'history', 'exercise']) {
         await page.goto(`./#/${path}/missing`)
@@ -619,9 +943,9 @@ for (const width of [320, 390]) {
       await expect(restTimer(page).getByRole('timer')).toBeVisible()
       await check('settings, resting')
       await tab(page, 'Workout').click()
-      await expect(page.getByRole('link', { name: 'Resume workout' })).toBeVisible()
+      await expect(page.getByRole('link', { name: /^Resume Upper/ })).toBeVisible()
       await check('workout, resume')
-      await page.getByRole('link', { name: 'Resume workout' }).click()
+      await page.getByRole('link', { name: /^Resume Upper/ }).click()
       await expect(page.getByText(/^Last time/)).toBeVisible()
       await check('logging, resting')
       await expect(button(page, 'Use 1122.5')).toBeVisible()
@@ -760,6 +1084,144 @@ for (const [width, height] of [
   })
 }
 
+test('shows what became of a backup above the tabs on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('./#/settings')
+  const clearOfTabs = async (message: Locator) => {
+    await expect(message).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(async () => {
+        const { y, height } = await box(message)
+        return y + height - (await box(page.getByRole('navigation'))).y
+      })
+      .toBeLessThanOrEqual(0)
+  }
+  // As far as it takes to reach the button.
+  const restoreButton = button(page, 'Restore from backup')
+  const { y, height } = await box(restoreButton)
+  const tabs = await box(page.getByRole('navigation'))
+  await page.evaluate((by) => window.scrollBy(0, by), y + height - tabs.y)
+  await page.getByLabel('Backup file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('not a backup'),
+  })
+  await clearOfTabs(page.getByRole('alert'))
+  await restore(page, madeUpBackup())
+  await clearOfTabs(page.getByText('Backup restored.'))
+})
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+]) {
+  test(`logs a whole routine with Done alone at ${width} × ${height}`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize({ width, height })
+    const backup = JSON.parse(madeUpBackup())
+    const routine = [
+      { exerciseId: 'press', name: 'Incline bench press', sets: 4, note: 'Close grip' },
+      { exerciseId: 'row', name: 'Barbell row', sets: 4 },
+      { exerciseId: 'plank', name: 'Plank', sets: 2 },
+    ]
+    backup.exercises = routine.map(({ exerciseId, name }) => ({
+      id: exerciseId,
+      name,
+      muscle: 'Chest',
+      custom: false,
+      ...(exerciseId === 'plank' && { timed: true }),
+    }))
+    backup.routines = [
+      {
+        id: 'day-1',
+        name: 'Day 1',
+        items: routine.map(({ exerciseId, sets, note }) => ({ exerciseId, targetSets: sets, ...(note && { note }) })),
+      },
+    ]
+    // Done before, so that the line with last time and the advice take their space.
+    backup.workouts = backup.workouts.slice(-1).map((workout: object) => ({
+      ...workout,
+      name: 'Day 1',
+      routineId: 'day-1',
+      exercises: routine.map(({ exerciseId, sets, note }) => ({
+        id: exerciseId,
+        exerciseId,
+        ...(note && { note }),
+        sets: Array.from({ length: sets }, (_, i) => ({
+          id: `${exerciseId}-${i}`,
+          weight: exerciseId === 'plank' ? 0 : 135,
+          unit: 'lb',
+          reps: exerciseId === 'plank' ? 0 : 12,
+          ...(exerciseId === 'plank' && { seconds: 60 }),
+          done: true,
+        })),
+      })),
+    }))
+    await restore(page, JSON.stringify(backup))
+    await tab(page, 'Workout').click()
+    await button(page, 'Start Day 1').click()
+
+    for (const [i, { name, sets }] of routine.entries()) {
+      for (let set = 1; set <= sets; set++) {
+        const done = doneButton(page, set, name)
+        await expect(done).toBeInViewport({ ratio: 1 })
+        const open = page.getByRole('group', { name: `${name} set ${set}` })
+        await expect(open).toBeInViewport({ ratio: 1 })
+        const resting = i > 0 || set > 1
+        if (resting) await expect(restTimer(page)).toBeVisible()
+        const end = (await box(resting ? restTimer(page) : done)).y
+        const openBox = await box(open)
+        expect(openBox.y + openBox.height).toBeLessThanOrEqual(end)
+        if (height === 844) {
+          // Nothing of the exercise is out of view, nor was it scrolled there.
+          expect(await page.evaluate(() => window.scrollY)).toBe(0)
+          const addSet = await box(button(page, `Add set to ${name}`))
+          expect(addSet.y + addSet.height).toBeLessThanOrEqual(end)
+        }
+        await logSet(page, set, name)
+      }
+    }
+    await settled(page)
+    await button(page, 'Finish').click()
+    await expect(page).toHaveURL(/#\/history$/)
+    await expect(page.getByText(/ · 10 sets/)).toHaveCount(2)
+  })
+}
+
+test('keeps the exercise name in view with the open set on a small phone, where both fit', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const backup = JSON.parse(madeUpBackup(599).replaceAll(LONG_NAME, 'Incline bench press').replaceAll(LONG_NOTE, 'Close grip'))
+  // Shorter numbers, so that no line wraps.
+  for (const workout of backup.workouts) for (const set of workout.exercises[0].sets) set.weight = 135
+  const active = backup.workouts.at(-1)
+  active.exercises[0].sets[0].done = false
+  delete active.restEndsAt
+  await restore(page, JSON.stringify(backup))
+  await page.goto('./#/workout/active')
+  const name = heading(page, 'Incline bench press')
+  const openSet = (set: number) => page.getByRole('group', { name: `Incline bench press set ${set}` })
+  const bothInView = async (set: number) => {
+    await expect(name).toBeInViewport({ ratio: 1 })
+    await expect(openSet(set)).toBeInViewport({ ratio: 1 })
+    const top = (await restTimer(page).isVisible()) ? restTimer(page) : doneButton(page, set, 'Incline bench press')
+    const { y, height } = await box(openSet(set))
+    expect(y + height).toBeLessThanOrEqual((await box(top)).y)
+  }
+  await bothInView(1)
+
+  // Back to the name also after scrolling away from it.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await logSet(page, 1, 'Incline bench press')
+  await expect(restTimer(page)).toBeVisible()
+  await bothInView(2)
+
+  // They no longer fit, and the set matters more.
+  await logSet(page, 2, 'Incline bench press')
+  await expect(openSet(3)).toBeInViewport({ ratio: 1 })
+  const { y, height } = await box(openSet(3))
+  expect(y + height).toBeLessThanOrEqual((await box(restTimer(page))).y)
+})
+
 test('a double tap on the last Done leaves the next exercise alone', async ({ page }) => {
   await restore(page, madeUpBackup(599))
   await page.goto('./#/workout/active')
@@ -774,7 +1236,7 @@ test('a double tap on the last Done leaves the next exercise alone', async ({ pa
   await expect(doneButton(page, 1, 'Plank')).toBeVisible()
 })
 
-test.describe('a double tap on a removal', () => {
+test.describe('a double tap in the list or on a set', () => {
   const twoDone = () => {
     const backup = JSON.parse(madeUpBackup(599))
     const active = backup.workouts.at(-1)
@@ -816,6 +1278,36 @@ test.describe('a double tap on a removal', () => {
         }),
       ms,
     )
+
+  for (const gap of [800, 1000]) {
+    test(`on Finish in the list only asks, ${gap} ms apart and saving for 700 ms`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 })
+      // Long enough to scroll: a question at the lower edge moves up under the finger when it takes the focus.
+      const backup = JSON.parse(madeUpBackup(599))
+      const { exercises } = backup.workouts.at(-1)
+      const plank = exercises.at(-1)
+      for (let i = 1; i <= 4; i++) {
+        const sets = plank.sets.map((s: { id: string }) => ({ ...s, id: `${s.id}-${i}` }))
+        exercises.push({ ...plank, id: `${plank.id}-${i}`, sets })
+      }
+      await restore(page, JSON.stringify(backup))
+      for (const [across, down] of [0.25, 0.75].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [x, y]))) {
+        await page.goto('./#/workout/active')
+        await openList(page)
+        await button(page, 'Finish').evaluate((finish) => finish.scrollIntoView({ block: 'end' }))
+        const { x, y, width, height } = await box(button(page, 'Finish'))
+        await delaySaves(page, 700)
+        for (const pause of [gap, 300]) {
+          await page.touchscreen.tap(x + width * across, y + height * down)
+          await page.waitForTimeout(pause)
+        }
+        await expect(button(page, 'Finish workout')).toBeVisible()
+        expect((await storedActive(page)).status).toBe('active')
+        await page.goto('./#/workout')
+        await settled(page)
+      }
+    })
+  }
 
   // The last one comes just after a slow save has moved the page.
   for (const [gap, delay] of [
@@ -875,6 +1367,38 @@ test.describe('a double tap on a removal', () => {
 })
 
 for (const gap of [120, 250]) {
+  // One set of the made-up workout is done, four are not.
+  for (const [opener, keep] of [
+    ['Discard workout', 'Keep going'],
+    ['Finish', 'Keep going'],
+    ['Remove Squat', 'Keep exercise'],
+  ]) {
+    test(`a double tap on ${opener} in the list only asks, ${gap} ms apart`, async ({ page }) => {
+      // With a short name, the question about an exercise has an answer where its button was.
+      await restore(page, madeUpBackup(599).replaceAll(LONG_NAME, 'Squat'))
+      await page.goto('./#/workout/active')
+      await openList(page)
+      for (const [across, down] of [0.25, 0.5, 0.75].flatMap((x) => [0.05, 0.5, 0.95].map((y) => [x, y]))) {
+        const { x, y, width, height } = await box(button(page, opener))
+        for (const pause of [gap, 600]) {
+          await page.touchscreen.tap(x + width * across, y + height * down)
+          await page.waitForTimeout(pause)
+        }
+        await expect(button(page, keep), `${across} across, ${down} down`).toBeVisible()
+        await button(page, keep).tap()
+        await settled(page)
+      }
+      // What comes under the answer is left alone too: it would ask again.
+      await button(page, opener).tap()
+      await settled(page)
+      await doubleTap(page, button(page, keep), gap)
+      await expect(button(page, opener)).toBeVisible()
+      await expect(button(page, keep)).toBeHidden()
+    })
+  }
+}
+
+for (const gap of [120, 250]) {
   test(`a double tap on a delete button only asks, ${gap} ms apart`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
     await restore(page, madeUpBackup())
@@ -898,5 +1422,51 @@ for (const gap of [120, 250]) {
     await answer(page, 'Yes, delete')
     await expect(heading(page, 'Workout')).toBeVisible()
     await expect(page.getByText('No routines yet', { exact: false })).toBeVisible()
+  })
+}
+
+for (const gap of [120, 250]) {
+  test(`a double tap on Remove in the routine editor removes one exercise, ${gap} ms apart`, async ({ page }) => {
+    await page.goto('./#/routine/new')
+    for (let i = 0; i < 3; i++) {
+      // A tap in the place of the one before it is ignored for a moment.
+      await settled(page)
+      await pickExercise(page, 'Add exercise', 'Bench press')
+    }
+    const removes = button(page, /^Remove /)
+    await expect(removes).toHaveCount(3)
+    await settled(page)
+    // The next card's Remove comes up in the same place.
+    await doubleTap(page, button(page, 'Remove Bench press'), gap)
+    await expect(removes).toHaveCount(2)
+  })
+}
+
+for (const gap of [120, 250]) {
+  test(`double taps in the editor of a past workout act once, ${gap} ms apart`, async ({ page }) => {
+    await restore(page, madeUpBackup())
+    const lines = button(page, /^Set \d: /)
+    await page.goto('./#/history/finished-3')
+    await doubleTap(page, page.getByRole('link', { name: 'Edit workout' }), gap)
+    await expect(heading(page, 'Edit workout')).toBeVisible()
+    await expect(lines).toHaveCount(5)
+
+    await button(page, `Add set to ${LONG_NAME}`).scrollIntoViewIfNeeded()
+    await doubleTap(page, button(page, `Add set to ${LONG_NAME}`), gap)
+    // The new one is open.
+    await expect(button(page, /^Remove .* set \d$/)).toHaveAccessibleName(`Remove ${LONG_NAME} set 4`)
+    await expect(lines).toHaveCount(5)
+
+    await doubleTap(page, button(page, `Remove ${LONG_NAME} set 4`), gap)
+    await expect(lines).toHaveCount(5)
+    await doubleTap(page, button(page, `Remove exercise ${LONG_NAME}`), gap)
+    await expect(button(page, 'Keep exercise')).toBeVisible()
+    await doubleTap(page, button(page, 'Yes, remove'), gap)
+    await expect(page.getByRole('region', { name: 'Plank' })).toBeVisible()
+    await expect(lines).toHaveCount(2)
+
+    await doubleTap(page, button(page, 'Save'), gap)
+    await expect(heading(page, 'Edit workout')).toHaveCount(0)
+    await expect(button(page, 'Delete workout')).toBeVisible()
   })
 }

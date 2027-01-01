@@ -1,4 +1,4 @@
-import { convert, parseAmount, parseSeconds, step } from './units'
+import { compareWeights, convert, parseAmount, parseSeconds, step } from './units'
 
 describe('convert', () => {
   it('rounds converted weights to the nearest 0.5', () => {
@@ -8,6 +8,34 @@ describe('convert', () => {
 
   it('returns the input unchanged for the same unit', () => {
     expect(convert(132.3, 'lb', 'lb')).toBe(132.3)
+  })
+})
+
+describe('compareWeights', () => {
+  const lb = (weight: number) => ({ weight, unit: 'lb' as const })
+  const kg = (weight: number) => ({ weight, unit: 'kg' as const })
+
+  it('takes a weight and its conversion as equal, either way', () => {
+    expect(compareWeights(kg(20.5), lb(45))).toBe(0)
+    for (let weight = 0; weight <= 600; weight += 0.5) {
+      expect(compareWeights(lb(weight), kg(convert(weight, 'lb', 'kg')))).toBe(0)
+      expect(compareWeights(lb(convert(weight, 'kg', 'lb')), kg(weight))).toBe(0)
+    }
+  })
+
+  it('still sees a step of 2.5 lb or 1 kg after a conversion', () => {
+    for (let weight = 2.5; weight <= 600; weight += 2.5) {
+      const converted = convert(weight, 'lb', 'kg')
+      expect(compareWeights(lb(weight + 2.5), kg(converted))).toBeGreaterThan(0)
+      expect(compareWeights(kg(converted + 1), lb(weight))).toBeGreaterThan(0)
+      expect(compareWeights(kg(converted), lb(weight + 2.5))).toBeLessThan(0)
+    }
+  })
+
+  it('is exact within one unit', () => {
+    expect(compareWeights(lb(45.1), lb(45))).toBeGreaterThan(0)
+    expect(compareWeights(kg(20.5), kg(20.6))).toBeLessThan(0)
+    expect(compareWeights(kg(20.5), kg(20.5))).toBe(0)
   })
 })
 

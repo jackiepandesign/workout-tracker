@@ -8,6 +8,21 @@ export const SECONDS_STEP = 5
 export const realWeight = ({ weight, unit }: { weight: number; unit: Unit }) =>
   unit === 'kg' ? weight * LB_PER_KG : weight
 
+/** How far a weight may be off after its conversion to the other unit, in pounds: a quarter kilo. */
+const CONVERSION_ROUNDING = LB_PER_KG / 4
+
+/** How much two entered weights may differ, in pounds, and still be the same one: nothing within one unit. */
+export const roundingBetween = (a: { unit: Unit }, b: { unit: Unit }) => (a.unit === b.unit ? 0 : CONVERSION_ROUNDING)
+
+/**
+ * Positive when a is heavier, 0 when they are the same weight. In different units that includes one being the other
+ * converted, such as 45 lb and 20.5 kg.
+ */
+export function compareWeights(a: { weight: number; unit: Unit }, b: { weight: number; unit: Unit }): number {
+  const difference = realWeight(a) - realWeight(b)
+  return Math.abs(difference) < roundingBetween(a, b) ? 0 : difference
+}
+
 export function convert(weight: number, from: Unit, to: Unit): number {
   if (from === to) return weight
   const converted = from === 'kg' ? weight * LB_PER_KG : weight / LB_PER_KG

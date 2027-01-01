@@ -149,6 +149,17 @@ describe('import', () => {
     await expect(importBackup(JSON.stringify(file))).resolves.toBeUndefined()
   })
 
+  it('leaves out a current exercise that is not in the workout', async () => {
+    await fillCoaching()
+    const before = (await db.workouts.toArray())[0]
+    const file = JSON.parse(await exportBackup())
+    file.workouts[0].currentId = 'gone'
+    await importBackup(JSON.stringify(file))
+
+    const { currentId: _, ...rest } = before
+    expect(await db.workouts.toArray()).toStrictEqual([rest])
+  })
+
   it('restores a finished workout without a finish time', async () => {
     await fill()
     const file = JSON.parse(await exportBackup())
@@ -321,7 +332,6 @@ describe('rejected files', () => {
     ['target reps that are null in a workout', (f) => (exercise(f).targetReps = null)],
     ['a routine id that is not text', (f) => (finished(f).routineId = 7)],
     ['a current exercise that is not text', (f) => (active(f).currentId = null)],
-    ['a current exercise of another workout', (f) => (active(f).currentId = exercise(f).id)],
     ['a screen setting as text', (f) => (f.settings.keepAwake = 'yes')],
     ['seconds on an untimed exercise', (f) => (set(f).seconds = 30)],
   ]

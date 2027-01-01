@@ -255,6 +255,41 @@ export function deleteWorkout(id: string): Promise<void> {
   return db.workouts.delete(id)
 }
 
+/** Why an edited workout was not saved or deleted. The message is for the user. */
+export class WorkoutChanged extends Error {}
+
+/** Throws unless the finished workout is stored just as it was when it was opened. */
+async function checkUnchanged(opened: StoredWorkout): Promise<void> {
+  const stored = await db.workouts.get(opened.id)
+  if (stored?.status !== 'finished') {
+    throw new WorkoutChanged('Not saved: this workout is no longer in your history.')
+  }
+  if (JSON.stringify(stored) !== JSON.stringify(opened)) {
+    throw new WorkoutChanged(
+      'Not saved: this workout was changed somewhere else in the meantime. Go back and edit it again.',
+    )
+  }
+}
+
+/** Replaces a finished workout with its edited version, but only if it is still stored as it was opened. */
+export function saveFinishedWorkout(workout: StoredWorkout, opened: StoredWorkout): Promise<void> {
+  return db.transaction('rw', db.workouts, async () => {
+    await checkUnchanged(opened)
+    if (workout.id !== opened.id || workout.status !== 'finished' || workout.exercises.every((e) => e.sets.length === 0)) {
+      throw new Error('Not a finished workout with sets')
+    }
+    if (JSON.stringify(workout) !== JSON.stringify(opened)) await db.workouts.put(workout)
+  })
+}
+
+/** Deletes a finished workout, but only if it is still stored as it was opened. */
+export function deleteFinishedWorkout(opened: StoredWorkout): Promise<void> {
+  return db.transaction('rw', db.workouts, async () => {
+    await checkUnchanged(opened)
+    await db.workouts.delete(opened.id)
+  })
+}
+
 export async function saveRoutine(routine: Routine): Promise<void> {
   await db.routines.put(routine)
 }

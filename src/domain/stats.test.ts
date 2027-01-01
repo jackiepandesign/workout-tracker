@@ -33,10 +33,19 @@ describe('personalBest', () => {
     expect(personalBest(dips, 'dip', 'lb')).toEqual({ measure: 'weight', weight: 10, reps: 5, date: 2 })
   })
 
-  it('compares mixed units by unrounded weight', () => {
-    // 61.2 kg is 134.92 lb: lighter than 135 lb although both show as 61 kg
-    const mixed = [workout(1, 'bench', [set(61.2, 10, true, 'kg')]), workout(2, 'bench', [set(135, 1)])]
-    expect(personalBest(mixed, 'bench', 'kg')).toEqual({ measure: 'weight', weight: 61, reps: 1, date: 2 })
+  it('takes weights in different units as equal within the rounding of a conversion', () => {
+    // 45 lb is filled in as 20.5 kg, which is 45.2 lb.
+    const switched = [workout(1, 'bench', [set(45, 10)]), workout(2, 'bench', [set(20.5, 10, true, 'kg')])]
+    expect(personalBest(switched, 'bench', 'kg')).toMatchObject({ reps: 10, date: 1 })
+    const more = workout(3, 'bench', [set(21.5, 1, true, 'kg')])
+    expect(personalBest([...switched, more], 'bench', 'kg')).toMatchObject({ weight: 21.5, date: 3 })
+  })
+
+  it('never takes a set without reps or time', () => {
+    const failed = workout(3, 'bench', [set(200, 0)])
+    expect(personalBest([...lifts, failed], 'bench', 'lb')).toMatchObject({ weight: 145, date: 2 })
+    expect(personalBest([failed], 'bench', 'lb')).toBeNull()
+    expect(personalBest([workout(1, 'plank', [{ ...set(0, 0), seconds: 0 }])], 'plank', 'lb', true)).toBeNull()
   })
 
   it('ignores unfinished workouts, undone sets and other exercises', () => {

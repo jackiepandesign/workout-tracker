@@ -104,8 +104,8 @@ describe('routines', () => {
     await user.click(await button('More sets for Bench press'))
     await user.click(await button('Save routine'))
 
-    expect(await screen.findByRole('heading', { name: 'Push day' })).toBeVisible()
-    expect(await screen.findByText('Bench press · 4 sets')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Next up: Push day' })).toBeVisible()
+    expect(screen.getByText('Bench press').closest('li')).toHaveTextContent('4 sets')
 
     await user.click(await button('Start Push day'))
 
@@ -275,6 +275,22 @@ describe('routines', () => {
     expect(screen.getByRole('link', { name: 'Back to workouts' })).toHaveAttribute('href', '#/workout')
   })
 
+  it.each([
+    ['routine', () => vi.spyOn(db.routines, 'get')],
+    ['exercises', () => vi.spyOn(db.exercises, 'toArray')],
+  ])('says when the %s could not be read, with a way back and another try', async (_, spy) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await saveRoutine(pushDay)
+    const read = spy().mockRejectedValue(new Error('gone'))
+    const user = await open('/routine/push')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This could not be loaded.')
+    expect(screen.getByRole('link', { name: 'Back to workouts' })).toHaveAttribute('href', '#/workout')
+    read.mockRestore()
+    await user.click(await button('Try again'))
+    expect(await screen.findByRole('textbox', { name: 'Routine name' })).toHaveValue('Push day')
+    expect(await screen.findByRole('heading', { name: 'Bench press' })).toBeVisible()
+  })
+
   it('does not carry a draft over to another routine', async () => {
     await saveRoutine(pushDay)
     const user = await open('/routine/new')
@@ -284,6 +300,122 @@ describe('routines', () => {
     await vi.waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Routine name' })).toHaveValue('Push day'),
     )
+  })
+})
+
+describe('rep targets', () => {
+  const stored = async () => (await db.routines.get('push'))!.items
+  const reps = () => screen.findByRole('textbox', { name: 'Reps for Bench press' })
+  const save = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await button('Save routine'))
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/workout'))
+  }
+  const targeted = (targetReps: number) => ({ ...pushDay, items: [{ ...pushDay.items[0], targetReps }] })
+
+  it('are kept when the routine is saved again', async () => {
+    await saveRoutine(targeted(8))
+    const user = await open('/routine/push')
+    await user.type(await screen.findByRole('textbox', { name: 'Routine name' }), ' 2')
+    await save(user)
+    expect(await stored()).toStrictEqual(targeted(8).items)
+  })
+
+  it('start as auto and give 12 on the first + or −', async () => {
+    for (const way of ['Increase', 'Decrease']) {
+      await saveRoutine(pushDay)
+      const user = await open('/routine/push')
+      await user.click(await button('Reps: auto, Bench press'))
+      expect(await reps()).toHaveValue('')
+      await user.click(await button(`${way} reps for Bench press`))
+      expect(await reps()).toHaveValue('12')
+      await user.click(await button(`${way} reps for Bench press`))
+      expect(await reps()).toHaveValue(way === 'Increase' ? '13' : '11')
+      await save(user)
+      expect(await stored()).toStrictEqual(targeted(way === 'Increase' ? 13 : 11).items)
+      cleanup()
+    }
+  })
+
+  it('take the focus when opened, and say each change', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/push')
+    await user.click(await button('Reps: auto, Bench press'))
+    const control = screen.getByRole('group', { name: 'Reps for Bench press' })
+    // Not the field, which would bring up the phone's keyboard.
+    expect(control).toHaveFocus()
+    const said = within(control).getByRole('status')
+    expect(said).toBeEmptyDOMElement()
+    await user.click(await button('Increase reps for Bench press'))
+    expect(said).toHaveTextContent('12 reps')
+    await user.clear(await reps())
+    await user.tab()
+    expect(said).toHaveTextContent('auto')
+    await user.type(await reps(), '1')
+    await user.tab()
+    expect(said).toHaveTextContent('1 rep')
+  })
+
+  it('do not take the focus when the routine is opened', async () => {
+    await saveRoutine(targeted(8))
+    await open('/routine/push')
+    await reps()
+    expect(document.body).toHaveFocus()
+  })
+
+  it.each([
+    [1, 'Decrease'],
+    [100, 'Increase'],
+  ])('stop at %i', async (limit, way) => {
+    await saveRoutine(targeted(limit))
+    await open('/routine/push')
+    expect(await button(`${way} reps for Bench press`)).toBeDisabled()
+  })
+
+  it('can be typed, and saved without leaving the field', async () => {
+    await saveRoutine(pushDay)
+    const user = await open('/routine/push')
+    await user.click(await button('Reps: auto, Bench press'))
+    await user.type(await reps(), '15')
+    fireEvent.click(await button('Save routine'))
+    await vi.waitFor(async () => expect(await stored()).toStrictEqual(targeted(15).items))
+  })
+
+  it.each(['0', '101', '150', '8.5', 'x', '-3'])('keep the old number when %j is typed', async (text) => {
+    await saveRoutine(targeted(8))
+    const user = await open('/routine/push')
+    await user.clear(await reps())
+    await user.tab()
+    await user.click(await button('Increase reps for Bench press'))
+    await user.type(await reps(), text, { initialSelectionStart: 0, initialSelectionEnd: 2 })
+    await user.tab()
+    expect(await reps()).toHaveValue('12')
+    await save(user)
+    expect(await stored()).toStrictEqual(targeted(12).items)
+  })
+
+  it('go back to auto when cleared', async () => {
+    await saveRoutine(targeted(8))
+    const user = await open('/routine/push')
+    await user.clear(await reps())
+    await user.tab()
+    expect(await reps()).toHaveValue('')
+    await save(user)
+    expect(await stored()).toStrictEqual(pushDay.items)
+  })
+
+  it('do not save the routine on the keyboard\'s Done', async () => {
+    await saveRoutine(targeted(8))
+    const user = await open('/routine/push')
+    await user.type(await reps(), '{Enter}')
+    expect(window.location.hash).toBe('#/routine/push')
+    expect(await reps()).not.toHaveFocus()
+  })
+
+  it('are not offered for timed exercises', async () => {
+    await saveRoutine({ ...pushDay, items: [...pushDay.items, { exerciseId: 'plank', targetSets: 3 }] })
+    await open('/routine/push')
+    expect(await button('Reps: auto, Bench press')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Reps: auto, Plank' })).not.toBeInTheDocument()
   })
 })
 
@@ -348,11 +480,24 @@ describe('leaving the routine editor', () => {
     expect(await button('Start empty workout')).toBeVisible()
   })
 
+  it('asks when only a rep target was changed', async () => {
+    const user = await edit()
+    await user.click(await button('Reps: auto, Bench press'))
+    await user.click(screen.getByRole('link', { name: 'Back' }))
+    // Opening the control changes nothing.
+    await user.click(await screen.findByRole('link', { name: 'Edit Push day' }))
+    await user.click(await button('Reps: auto, Bench press'))
+    await user.click(await button('Increase reps for Bench press'))
+    await user.click(screen.getByRole('link', { name: 'Back' }))
+    await question()
+    expect(window.location.hash).toBe('#/routine/push')
+  })
+
   it('does not ask after saving', async () => {
     const user = await edit()
     await user.type(await name(), ' 2')
     await user.click(await button('Save routine'))
-    expect(await screen.findByRole('heading', { name: 'Push day 2' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Next up: Push day 2' })).toBeVisible()
   })
 })
 
