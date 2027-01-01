@@ -121,9 +121,15 @@ spreadsheets (`61ce2ba`).
 
 **This log.** The owner asked for a record of the process and for documentation fit to show others.
 
+### 1 January 2027: version 3 goes live
+
+**The decision.** "Publish new look", after trying it in the preview.
+
+- *Done:* the look, the summary, the CSV export and this documentation went live together as version 3. How workouts are
+  stored did not change, so the ones on the phone stay as they are.
+
 ## Next
 
-- Decide when the new look goes live.
 - Richer analytics, with the muscle colors for comparison.
 - An app icon that fits the new look.
 

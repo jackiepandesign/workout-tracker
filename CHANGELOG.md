@@ -2,7 +2,7 @@
 
 What changed for the person using the app, newest first. The reasons are in the [process log](docs/process.md).
 
-## On the design branch, not live yet
+## Version 3 (1 January 2027, live)
 
 ### Added
 - A summary after finishing a workout: time, sets, reps and volume against the last time, new bests, each exercise
@@ -14,7 +14,7 @@ What changed for the person using the app, newest first. The reasons are in the 
 - A light, open look with one card for each subject, and the Instrument Sans typeface.
 - The "Signals" colors: green is done, blue is rest, violet is a suggestion, yellow is a new best.
 
-## Version 2 (1 January 2027, live)
+## Version 2 (1 January 2027)
 
 ### Added
 - The home screen shows which routine is next and the days worked out this week.

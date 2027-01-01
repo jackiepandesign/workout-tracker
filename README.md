@@ -7,7 +7,7 @@ A web app for logging strength workouts on your phone. It works offline and need
 
 ![Four screens of the app: the next workout, logging a set with the rest timer running, the summary of a finished workout, and the history](docs/images/screens.webp)
 
-*Shown with made-up workouts. The light look is on the design branch and is not in the live app yet.*
+*Shown with made-up workouts.*
 
 ## Why it is the way it is
 
