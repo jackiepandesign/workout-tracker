@@ -1224,6 +1224,38 @@ test.describe('a double tap in the list or on a set', () => {
 })
 
 for (const gap of [120, 250]) {
+  // One set of the made-up workout is done, four are not.
+  for (const [opener, keep] of [
+    ['Discard workout', 'Keep going'],
+    ['Finish', 'Keep going'],
+    ['Remove Squat', 'Keep exercise'],
+  ]) {
+    test(`a double tap on ${opener} in the list only asks, ${gap} ms apart`, async ({ page }) => {
+      // With a short name, the question about an exercise has an answer where its button was.
+      await restore(page, madeUpBackup(599).replaceAll(LONG_NAME, 'Squat'))
+      await page.goto('./#/workout/active')
+      await openList(page)
+      for (const [across, down] of [0.25, 0.5, 0.75].flatMap((x) => [0.05, 0.5, 0.95].map((y) => [x, y]))) {
+        const { x, y, width, height } = await box(button(page, opener))
+        for (const pause of [gap, 600]) {
+          await page.touchscreen.tap(x + width * across, y + height * down)
+          await page.waitForTimeout(pause)
+        }
+        await expect(button(page, keep), `${across} across, ${down} down`).toBeVisible()
+        await button(page, keep).tap()
+        await settled(page)
+      }
+      // What comes under the answer is left alone too: it would ask again.
+      await button(page, opener).tap()
+      await settled(page)
+      await doubleTap(page, button(page, keep), gap)
+      await expect(button(page, opener)).toBeVisible()
+      await expect(button(page, keep)).toBeHidden()
+    })
+  }
+}
+
+for (const gap of [120, 250]) {
   test(`a double tap on a delete button only asks, ${gap} ms apart`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
     await restore(page, madeUpBackup())

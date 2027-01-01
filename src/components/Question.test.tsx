@@ -19,7 +19,12 @@ it.each(['Yes', 'No'])('takes %s only once the double tap that may have opened i
   // As the keyboard and screen readers do, without a place.
   button.focus()
   await userEvent.keyboard('{Enter}')
-  expect(answer === 'Yes' ? onConfirm : onCancel).toHaveBeenCalledTimes(1)
+  const given = answer === 'Yes' ? onConfirm : onCancel
+  expect(given).toHaveBeenCalledTimes(1)
+  // Such a click starts no wait for the next one.
+  fireEvent.click(button)
+  expect(given).toHaveBeenCalledTimes(2)
+  expect(answer === 'Yes' ? onCancel : onConfirm).not.toHaveBeenCalled()
 })
 
 describe('a double tap on an answer', () => {
@@ -45,6 +50,15 @@ describe('a double tap on an answer', () => {
     await wait(600)
     fireEvent.click(under, place)
     expect(reached).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['Yes', 'No'])('gives %s once', async (answer) => {
+    const given = vi.fn()
+    render(<Question text="Sure?" confirm="Yes" cancel="No" onConfirm={given} onCancel={given} />)
+    await wait(600)
+    fireEvent.click(screen.getByRole('button', { name: answer }), place)
+    fireEvent.click(screen.getByRole('button', { name: answer }), place)
+    expect(given).toHaveBeenCalledTimes(1)
   })
 
   it('does not reach it either when saving takes long, also after a failure', async () => {
