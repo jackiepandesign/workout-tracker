@@ -50,6 +50,10 @@ export interface StoredExercise extends WorkoutExercise {
    * exercise it was filled in from, from 0. Missing means all of them.
    */
   lastEntry?: number
+  /** The same in all exercises of a superset, which are done in turn. Kept when finished, to know it the next time. */
+  superset?: string
+  /** The exercise of the routine that this one was swapped in for, so that its superset is known the next time. */
+  swappedFor?: string
   sets: StoredSet[]
 }
 

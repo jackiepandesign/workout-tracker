@@ -68,8 +68,10 @@ export default function ExerciseCard({
   finished,
   openId,
   actions,
+  supersetLabels,
   onOpenSet,
   onSwap,
+  onSuperset,
 }: {
   workoutId: string
   exercise: StoredExercise
@@ -81,8 +83,12 @@ export default function ExerciseCard({
   /** The set shown with its controls. */
   openId?: string
   actions: Actions
+  /** The exercises done in turn with it, the next one first. */
+  supersetLabels: string[]
   onOpenSet: (set: StoredSet) => void
   onSwap: () => void
+  /** Missing when there is no other exercise to do it with. */
+  onSuperset?: () => void
 }) {
   const { id, exerciseId, lastEntry, note, sets, targetReps } = exercise
   const [editingNote, setEditingNote] = useState(false)
@@ -137,6 +143,7 @@ export default function ExerciseCard({
     <section className="exercise" aria-label={label}>
       <div>
         <h2 className="exercise-title">{label}</h2>
+        {supersetLabels.length > 0 && <p className="superset-with">Superset with {supersetLabels.join(', ')}</p>}
         {previous && previous.sets.length > 0 && (
           <p className="muted note">
             {previous.notes ? `Last time (${previous.notes})` : 'Last time'}:{' '}
@@ -171,7 +178,7 @@ export default function ExerciseCard({
           return actions.remove(`remove ${setId}`, () => removeSet(workoutId, setId))
         }}
       />
-      <div className="actions">
+      <div className="actions exercise-actions">
         <button
           type="button"
           className="btn"
@@ -196,6 +203,19 @@ export default function ExerciseCard({
         >
           Note
         </button>
+        {onSuperset && (
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Superset ${label}`}
+            onClick={(event) => {
+              ignoreDoubleTap(event)
+              onSuperset()
+            }}
+          >
+            Superset
+          </button>
+        )}
         <button
           type="button"
           className="btn"

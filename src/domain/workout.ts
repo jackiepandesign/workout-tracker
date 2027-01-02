@@ -1,4 +1,4 @@
-import type { Exercise, SetEntry, SetNumbers, StoredSet, Unit, Workout, WorkoutExercise } from '../types'
+import type { Exercise, SetEntry, SetNumbers, StoredExercise, StoredSet, Unit, Workout, WorkoutExercise } from '../types'
 import { timesLabel } from './labels'
 import { convert } from './units'
 
@@ -47,6 +47,18 @@ export const isTimed = (exercise: Exercise | undefined, sets: SetEntry[]): boole
 
 /** A weight below this part of the one before is a warmup or a one-off, and not the weight to go on with. */
 const WARMUP_BELOW = 0.75
+
+/** The other exercises of its superset in the order they come after it, round and round. Empty without one. */
+export function supersetWith(exercises: StoredExercise[], id: string): StoredExercise[] {
+  const index = exercises.findIndex((e) => e.id === id)
+  const superset = exercises[index]?.superset
+  if (superset === undefined) return []
+  return [...exercises.slice(index + 1), ...exercises.slice(0, index)].filter((e) => e.superset === superset)
+}
+
+/** Where to go on after a set: the next one of its superset with sets left, or else of the workout. */
+export const nextInTurn = (exercises: StoredExercise[], id: string): StoredExercise | undefined =>
+  supersetWith(exercises, id).find((e) => countSets([e]).notDone > 0) ?? nextWithSetsLeft(exercises, id)
 
 export const numbersOf = ({ weight, unit, reps, seconds }: SetEntry): SetNumbers => ({
   weight,

@@ -3,7 +3,18 @@ import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { allSaved } from '../components/useSaved'
 import { db } from '../data/db'
-import { ensureSeeded, saveRoutine, saveSettings, startWorkout } from '../data/store'
+import {
+  completeSet,
+  endSuperset,
+  ensureSeeded,
+  finish,
+  removeExercise as removeExerciseFromStore,
+  saveRoutine,
+  saveSettings,
+  setSuperset,
+  startWorkout,
+  swapExercise,
+} from '../data/store'
 import { answerable } from '../test/answerable'
 import type { SetEntry, Unit, WorkoutExercise } from '../types'
 
@@ -426,6 +437,146 @@ describe('the numbers of a done set go on to the next ones', () => {
     expect((await storedSets())[0]).toEqual([set(115, 10), set(110, 10)])
     await user.click(await answerable('Done · set 1, Bench press'))
     await expectSets(set(115, 10, true), set(115, 10))
+  })
+})
+
+describe('superset', () => {
+  const one = (exerciseId: string, count = 2): WorkoutExercise => ({
+    exerciseId,
+    sets: Array.from({ length: count }, () => set(50, 10)),
+  })
+  const shown = () => screen.getByRole('heading', { level: 2 }).textContent
+  const link = async (user: ReturnType<typeof userEvent.setup>, name: string, other: RegExp) => {
+    await user.click(await answerable(`Superset ${name}`))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Superset' })).getByRole('button', { name: other }))
+  }
+  const done = async (user: ReturnType<typeof userEvent.setup>) => user.click(await answerable(/^Done · set/))
+  const links = async () => (await storedActive()).map((e) => (e as { superset?: string }).superset)
+
+  it('goes round after every set, then on to the next exercise', async () => {
+    await putActive([one('bench-press', 3), one('squat'), one('deadlift')])
+    const user = await open()
+    await link(user, 'Bench press', /^Squat/)
+    expect(await screen.findByText('Superset with Squat')).toBeVisible()
+    for (const next of ['Squat', 'Bench press', 'Squat', 'Bench press', 'Deadlift']) {
+      await done(user)
+      await waitFor(() => expect(shown()).toBe(next))
+    }
+    expect(screen.queryByText(/^Superset with/)).toBeNull()
+  })
+
+  it('takes three, lets one out again, and ends', async () => {
+    await putActive([one('bench-press'), one('squat'), one('deadlift')])
+    const user = await open()
+    await link(user, 'Bench press', /^Deadlift/)
+    await screen.findByText('Superset with Deadlift')
+    await link(user, 'Bench press', /^Squat/)
+    await screen.findByText('Superset with Squat, Deadlift')
+    await link(user, 'Bench press', /^Deadlift/)
+    await screen.findByText('Superset with Squat')
+    await link(user, 'Bench press', /^End superset/)
+    await waitFor(() => expect(screen.queryByText(/^Superset with/)).toBeNull())
+    expect(await links()).toEqual([undefined, undefined, undefined])
+  })
+
+  it('stays when an exercise is swapped, and is gone when only one is left', async () => {
+    await putActive([one('bench-press'), one('squat')])
+    const { id } = (await stored()).exercises[0]
+    await setSuperset('now', id, 'e1', true)
+    await swapExercise('now', id, 'deadlift')
+    const [first, second] = await links()
+    expect(first).toBeDefined()
+    expect(first).toBe(second)
+    await removeExerciseFromStore('now', 'e1')
+    expect(await links()).toEqual([undefined])
+  })
+
+  it('is there again the next time the routine is started, unless it was ended', async () => {
+    const items = ['bench-press', 'squat', 'deadlift'].map((exerciseId) => ({ exerciseId, targetSets: 1 }))
+    const routineId = 'legs'
+    await saveRoutine({ id: routineId, name: 'Legs', items })
+    const run = async (change?: (ids: string[], workoutId: string) => Promise<void>) => {
+      const workoutId = await startWorkout(routineId)
+      const before = await links()
+      const exercises = await storedActive()
+      const ids = exercises.map((e) => (e as unknown as { id: string }).id)
+      await change?.(ids, workoutId)
+      for (const e of exercises) await completeSet(workoutId, (e.sets[0] as unknown as { id: string }).id, NOW)
+      await finish(workoutId)
+      vi.setSystemTime(Date.now() + 60_000)
+      return before
+    }
+    await run((ids, workoutId) => setSuperset(workoutId, ids[0], ids[2], true))
+    const [first, second, third] = await run()
+    expect(first).toBeDefined()
+    expect([second, third]).toEqual([undefined, first])
+    await run((ids, workoutId) => endSuperset(workoutId, ids[0]))
+    expect(await run()).toEqual([undefined, undefined, undefined])
+  })
+
+  it('is known the next time for an exercise that was swapped, also after some sets', async () => {
+    const items = ['bench-press', 'squat', 'deadlift'].map((exerciseId) => ({ exerciseId, targetSets: 2 }))
+    await saveRoutine({ id: 'legs', name: 'Legs', items })
+    const workoutId = await startWorkout('legs')
+    const ids = async () =>
+      (await storedActive()).map((e) => e as unknown as { id: string; exerciseId: string; sets: { id: string }[] })
+    const [first, second] = await ids()
+    await setSuperset(workoutId, first.id, second.id, true)
+    await completeSet(workoutId, first.sets[0].id, NOW)
+    await swapExercise(workoutId, first.id, 'lat-pulldown')
+    for (const e of await ids()) for (const s of e.sets) await completeSet(workoutId, s.id, NOW)
+    await finish(workoutId)
+    vi.setSystemTime(Date.now() + 60_000)
+
+    await startWorkout('legs')
+    const [a, b, c] = await links()
+    expect(a).toBeDefined()
+    expect([b, c]).toEqual([a, undefined])
+  })
+
+  it('keeps the turn after a correction, and stays when only this exercise has sets left', async () => {
+    await putActive([one('bench-press', 3), one('deadlift'), one('squat', 1)])
+    const user = await open()
+    await link(user, 'Bench press', /^Squat/)
+    await screen.findByText('Superset with Squat')
+    await done(user)
+    await waitFor(() => expect(shown()).toBe('Squat'))
+    await user.click(await answerable(/^Go to Bench press/))
+    await benchRow(1)
+    await user.click(await answerable('Close set 1, Bench press'))
+    await waitFor(() => expect(shown()).toBe('Squat'))
+    await done(user)
+    await waitFor(() => expect(shown()).toBe('Bench press'))
+    await done(user)
+    await settle()
+    expect(shown()).toBe('Bench press')
+  })
+
+  it('"Next" goes to the superset first', async () => {
+    await putActive([one('bench-press', 1), one('deadlift'), one('squat')])
+    const user = await open()
+    await link(user, 'Bench press', /^Squat/)
+    await screen.findByText('Superset with Squat')
+    await done(user)
+    await waitFor(() => expect(shown()).toBe('Squat'))
+    await user.click(await answerable(/^Go to Bench press/))
+    expect(await button('Next: Squat')).toBeVisible()
+  })
+
+  it('is not offered with a single exercise', async () => {
+    await putActive([one('bench-press')])
+    await open()
+    expect(screen.queryByRole('button', { name: /^Superset/ })).toBeNull()
+  })
+
+  it('says so when it cannot be saved', async () => {
+    await putActive([one('bench-press'), one('squat')])
+    const user = await open()
+    await user.click(await answerable('Superset Bench press'))
+    failNextSave()
+    await user.click(await answerable(/^Squat/))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await links()).toEqual([undefined, undefined])
   })
 })
 

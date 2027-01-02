@@ -342,6 +342,41 @@ textarea {
   padding-inline: var(--space-2);
 }
 
+/* Four of them, also on the narrowest phones: as wide as their words need. */
+.exercise-actions > .btn {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+@media (max-width: 359px) {
+  .exercise-actions {
+    gap: 4px;
+  }
+
+  .exercise-actions > .btn {
+    padding-inline: 2px;
+  }
+}
+
+.superset-with {
+  margin: 0;
+  font-weight: 550;
+}
+
+.superset-choice > span > span {
+  display: block;
+}
+
+.superset-choice > svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
 .btn-icon {
   width: var(--tap);
   padding: 0;

@@ -112,6 +112,8 @@ export function parseBackup(json: string): Backup {
       check(isTargetReps(entry.targetReps))
       check(isNote(entry.note))
       check(entry.lastEntry === undefined || (isWhole(entry.lastEntry) && entry.lastEntry >= 0))
+      check(entry.superset === undefined || isText(entry.superset))
+      check(entry.swappedFor === undefined || isText(entry.swappedFor))
       for (const set of list(entry.sets)) {
         addId(setIds, set.id)
         // Only help while logging, and not worth refusing the data for.

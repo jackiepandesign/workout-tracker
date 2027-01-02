@@ -6,10 +6,11 @@ import {
   finishWorkout,
   isTimed,
   nameKey,
-  nextWithSetsLeft,
+  nextInTurn,
   numbersOf,
   prefillSets,
   setsOfEntry,
+  supersetWith,
   takeBack,
 } from '../domain/workout'
 import { db } from './db'
@@ -108,6 +109,8 @@ export function startWorkout(routineId?: string): Promise<string> {
       exercises.push(await newExercise(ids, i, item.targetSets, item))
     }
 
+    if (routine) await linkAsLastTime(routine.id, exercises)
+
     const workout: StoredWorkout = {
       id: newId(),
       name: routine?.name ?? 'Workout',
@@ -118,6 +121,51 @@ export function startWorkout(routineId?: string): Promise<string> {
     }
     await db.workouts.add(workout)
     return workout.id
+  })
+}
+
+/** Makes the supersets of the last workout from the routine again, of the exercises that are in both. */
+async function linkAsLastTime(routineId: string, exercises: StoredExercise[]): Promise<void> {
+  const last = await db.workouts
+    .orderBy('startedAt')
+    .reverse()
+    .filter((w) => w.status === 'finished' && w.routineId === routineId)
+    .first()
+  // Each is used once, for an exercise that is there more than once.
+  const placeOf = (e?: StoredExercise) => e && (e.swappedFor ?? e.exerciseId)
+  // Without those swapped after some sets: the one that took the place comes right after it.
+  const before = (last?.exercises ?? []).filter((e, i, all) => all[i + 1]?.swappedFor !== placeOf(e))
+  for (const exercise of exercises) {
+    const index = before.findIndex((e) => placeOf(e) === exercise.exerciseId)
+    const superset = index >= 0 ? before.splice(index, 1)[0].superset : undefined
+    if (superset !== undefined) exercise.superset = superset
+  }
+  dropSingles(exercises)
+}
+
+/** There is no superset of one. */
+function dropSingles(exercises: StoredExercise[]): void {
+  for (const exercise of exercises) if (supersetWith(exercises, exercise.id).length === 0) delete exercise.superset
+}
+
+/** Puts another exercise of the workout in a superset with this one, or takes it out. */
+export function setSuperset(workoutId: string, id: string, otherId: string, together: boolean): Promise<void> {
+  return editActive(workoutId, (w) => {
+    const exercise = w.exercises.find((e) => e.id === id)
+    const other = w.exercises.find((e) => e.id === otherId)
+    if (!exercise || !other || exercise === other) return
+    if (together) other.superset = exercise.superset ??= newId()
+    else if (other.superset === exercise.superset) delete other.superset
+    dropSingles(w.exercises)
+  })
+}
+
+/** Ends the superset this exercise is in, for all of its exercises. */
+export function endSuperset(workoutId: string, id: string): Promise<void> {
+  return editActive(workoutId, (w) => {
+    for (const exercise of [...supersetWith(w.exercises, id), ...w.exercises.filter((e) => e.id === id)]) {
+      delete exercise.superset
+    }
   })
 }
 
@@ -140,7 +188,8 @@ export function addExercise(workoutId: string, exerciseId: string): Promise<void
 
 /**
  * Puts another exercise in place of one in the workout, with as many sets as were left to do. Sets already done
- * stay with the old exercise, and the new one comes right after it. The routine is not touched.
+ * stay with the old exercise, and the new one comes right after it, in its place in a superset. The routine is not
+ * touched.
  */
 export function swapExercise(workoutId: string, workoutExerciseId: string, exerciseId: string): Promise<void> {
   return editActive(workoutId, async (w) => {
@@ -150,6 +199,11 @@ export function swapExercise(workoutId: string, workoutExerciseId: string, exerc
     const { done, notDone } = countSets([old])
     const ids = w.exercises.map((e, i) => (i === index ? exerciseId : e.exerciseId))
     const next = await newExercise(ids, index, Math.max(notDone, 1))
+    next.swappedFor = old.swappedFor ?? old.exerciseId
+    if (old.superset !== undefined) {
+      next.superset = old.superset
+      delete old.superset
+    }
     const kept = done > 0 ? [{ ...old, sets: old.sets.filter((s) => s.done) }] : []
     w.exercises.splice(index, 1, ...kept, next)
     if (w.currentId === old.id) w.currentId = next.id
@@ -201,8 +255,8 @@ export function updateSetsLeft(workoutId: string, setIds: string[], patch: Parti
 
 /**
  * Marks a set done, lets the next ones go on with its numbers, starts the rest and, when it was the exercise's last
- * one, moves on to the next exercise with sets left. All in one step, so that the screen changes once. A set that is
- * already done changes nothing.
+ * one, moves on to the next exercise with sets left. In a superset it moves on after every set, to the next one of
+ * it. All in one step, so that the screen changes once. A set that is already done changes nothing.
  */
 export function completeSet(workoutId: string, setId: string, restEndsAt: number): Promise<void> {
   return editActive(workoutId, async (w) => {
@@ -224,7 +278,8 @@ export function completeSet(workoutId: string, setId: string, restEndsAt: number
     }
     w.restEndsAt = restEndsAt
     const isOver = countSets([exercise]).notDone === 0
-    w.currentId = ((isOver && nextWithSetsLeft(w.exercises, exercise.id)) || exercise).id
+    const inSuperset = supersetWith(w.exercises, exercise.id).some((e) => countSets([e]).notDone > 0)
+    w.currentId = (((isOver || inSuperset) && nextInTurn(w.exercises, exercise.id)) || exercise).id
   })
 }
 
@@ -251,6 +306,7 @@ export function removeSet(workoutId: string, setId: string): Promise<void> {
 export function removeExercise(workoutId: string, id: string, nextId?: string): Promise<void> {
   return editActive(workoutId, (w) => {
     w.exercises = w.exercises.filter((e) => e.id !== id)
+    dropSingles(w.exercises)
     if (w.exercises.some((e) => e.id === nextId)) w.currentId = nextId
     else if (w.currentId === id) delete w.currentId
   })

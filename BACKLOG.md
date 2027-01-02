@@ -14,7 +14,7 @@ wrong set corrected, and Finish. Nothing broke and a planned set is one tap. The
 | 1 | **A changed weight is forgotten after each set.** Set 2 at 185, and set 3 is back at 155. | 3 bench sets 10 lb heavier: 9 taps, 6 of them repeats. 2 deadlift sets at 185: 4 taps and typing it twice | Fixed in round 1 |
 | 2 | **An exercise done for the first time forgets too.** Every set starts at 0 lb × 8. | 3 sets: 9 taps and 6 numbers typed | Fixed in round 1 |
 | 3 | **The suggestion ignores what you did.** After 185, it still says "Try 160", and its button would lower the weight. | Wrong advice mid-set | Fixed in round 1 |
-| 4 | **A superset needs a tap to change exercise after every set.** | 3 rounds: 5 extra taps | Open |
+| 4 | **A superset needs a tap to change exercise after every set.** | 3 rounds: 5 extra taps | Fixed in round 2 |
 | 5 | **Adding an exercise leaves the list open on top.** The new one has to be found in the list and tapped. | 1 extra tap, and it looks as if nothing happened | Open |
 | 6 | **"New exercise" comes above the match.** Searching "Cable crunch" finds it, but the button above it opens a form that ends in "already exists", with no way to use it. | Dead end | Open |
 | 7 | The muscle of a new exercise starts at Chest, so it is easy to save a wrong one. | Wrong counts later | Open |
@@ -102,7 +102,7 @@ Day 1 on a small phone (375 × 667), with a superset, a note, a look at the hist
 
 | # | Friction | Cost | Status |
 | --- | --- | --- | --- |
-| 4 | **A superset has to be steered by hand.** The app stays on the exercise after each set, so the other one has to be found in the row and tapped, out of breath, five times. | 3 rounds: 11 taps, 5 of them only to get around | Round 2 |
+| 4 | **A superset has to be steered by hand.** The app stays on the exercise after each set, so the other one has to be found in the row and tapped, out of breath, five times. | 3 rounds: 11 taps, 5 of them only to get around | Fixed in round 2 |
 | 14 | **No clock for a plank.** The set says 0:55, but nothing counts it. The rest timer runs instead. | Needs another app, mid-set | Open |
 | 15 | On a small phone the rest timer covers Swap, Note and Add set. | A scroll for each | Open |
 | 16 | Older numbers of the current exercise are four taps away, and one more to come back. | 5 taps | Open |
@@ -127,3 +127,24 @@ Guide, not decide: the app does not guess that two exercises belong together. Th
 6. Without a superset, nothing moves differently and nothing takes more taps.
 7. It survives a reload, and a backup and restore. Older backups and workouts still open. A failed save says so.
 8. Nothing is cut off at 320 px wide, and every target is at least 48 px high. All unit and browser tests pass, with new ones.
+
+### Test, try 1 of 3: passed
+
+A fresh tester: 1 to 7 and the layout in 8 pass, and so do all tests. Nothing they tried marked a set of the wrong exercise,
+including double taps across the move. The last fix of round 1 holds too. Three gaps they found were closed before the
+commit, and are checked again in round 3:
+
+- One swap made the app forget the superset the next time.
+- After correcting a set by hand, the app stayed there and lost the turn.
+- "Next" went past a superset that still had sets left.
+
+| | Before | After |
+| --- | --- | --- |
+| Three rounds of two exercises | 11 taps | 8 taps, and 6 the next time |
+
+![Before: each exercise has to be found. After: said once, and the app moves on](docs/loop/r2-before-after.webp)
+
+| # | Friction | Status |
+| --- | --- | --- |
+| 18 | The full rest starts after every set of a superset, also between the two exercises. | Open, for the owner |
+| 19 | Picking an exercise that is already in another superset moves it without saying so. | Open, rare |

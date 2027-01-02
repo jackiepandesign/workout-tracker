@@ -11,6 +11,7 @@ import Question from '../components/Question'
 import SaveError from '../components/SaveError'
 import { saveTyping } from '../components/saveTyping'
 import { showTogether } from '../components/showTogether'
+import SupersetSheet from '../components/SupersetSheet'
 import { useSaved } from '../components/useSaved'
 import { useSaveQueue } from '../components/useSaveQueue'
 import { db } from '../data/db'
@@ -19,11 +20,13 @@ import {
   addExercise,
   completeSet,
   deleteWorkout,
+  endSuperset,
   finish,
   finishedWorkouts,
   readSettings,
   removeExercise,
   setCurrent,
+  setSuperset,
   swapExercise,
   updateSet,
 } from '../data/store'
@@ -31,7 +34,7 @@ import { beatsBest } from '../domain/coach'
 import { exerciseLabels, plural, setLabel, timeOfSet } from '../domain/labels'
 import { personalBest } from '../domain/stats'
 import { convert } from '../domain/units'
-import { countSets, isTimed, nextWithSetsLeft } from '../domain/workout'
+import { countSets, isTimed, nextInTurn, nextWithSetsLeft, supersetWith } from '../domain/workout'
 import { navigate } from '../router'
 import type { Exercise, Settings, StoredWorkout } from '../types'
 import { useKeyboardInset } from '../useKeyboardInset'
@@ -98,6 +101,8 @@ function Logger({
 }) {
   const [listOpen, setListOpen] = useState(false)
   const [picking, setPicking] = useState<'add' | { swap: string; label: string }>()
+  // The exercise to make a superset with.
+  const [supersetOf, setSupersetOf] = useState<string>()
   const [asking, setAsking] = useState<'finish' | 'discard'>()
   const { unit } = settings
   const labels = exerciseLabels(
@@ -217,6 +222,10 @@ function Logger({
     if (await typingSaved()) setPicking({ swap: id, label })
   }
 
+  async function openSuperset(id: string) {
+    if (await typingSaved()) setSupersetOf(id)
+  }
+
   async function openList() {
     if (await typingSaved()) setListOpen(true)
   }
@@ -291,11 +300,17 @@ function Logger({
         plain: true,
         run: () => {
           saveTyping()
-          setOpened(undefined)
+          // Back from a correction to the exercise of the superset whose turn it is.
+          const turn = supersetWith(workout.exercises, current.id).find((e) => {
+            const other = countSets([e])
+            return other.notDone > 0 && other.done < countSets([current]).done
+          })
+          if (turn) moveTo(turn.id)
+          else setOpened(undefined)
         },
       }
     }
-    const next = nextWithSetsLeft(workout.exercises, current.id)
+    const next = nextInTurn(workout.exercises, current.id)
     if (next) return { key: `next ${next.id}`, text: `Next: ${labelOf(next.id)}`, run: () => moveTo(next.id) }
     return { key: 'finish', text: 'Finish', run: tapFinish }
   }
@@ -384,7 +399,9 @@ function Logger({
             choseSet.current = true
             setOpened({ id: set.id, wasDone: set.done })
           }}
+          supersetLabels={supersetWith(workout.exercises, current.id).map((e) => labelOf(e.id))}
           onSwap={() => openSwap(current.id, labels[index])}
+          onSuperset={workout.exercises.length > 1 ? () => openSuperset(current.id) : undefined}
         />
       ) : (
         <p className="muted">Add your first exercise to start logging.</p>
@@ -487,6 +504,22 @@ function Logger({
             />
           )}
         </ExerciseList>
+      )}
+      {supersetOf !== undefined && find(supersetOf) && (
+        <SupersetSheet
+          exercises={workout.exercises}
+          labels={labels}
+          id={supersetOf}
+          onSet={(otherId, together) => {
+            setSupersetOf(undefined)
+            save(`superset ${supersetOf}`, () => setSuperset(workout.id, supersetOf, otherId, together))
+          }}
+          onEnd={() => {
+            setSupersetOf(undefined)
+            save(`superset ${supersetOf}`, () => endSuperset(workout.id, supersetOf))
+          }}
+          onClose={() => setSupersetOf(undefined)}
+        />
       )}
       {picking && (
         <ExercisePicker
