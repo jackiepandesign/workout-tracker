@@ -242,7 +242,7 @@ describe('sets', () => {
     await waitFor(async () => expect(await storedSet(0, 0)).toEqual(set(135, 9, true)))
 
     await user.click((await benchRow(2)).moreWeight)
-    await waitFor(async () => expect(await storedSet(0, 1)).toEqual(set(63.5, 8, false, 'kg')))
+    await waitFor(async () => expect(await storedSet(0, 1)).toEqual(set(63.5, 9, false, 'kg')))
   })
 
   it('adds and removes sets', async () => {
@@ -277,6 +277,155 @@ describe('sets', () => {
     await user.click(await button('Remove Bench press set 1'))
     await user.click(await button('Undo Bench press set 1'))
     expect(screen.queryByText(/It is done/)).not.toBeInTheDocument()
+  })
+})
+
+describe('the numbers of a done set go on to the next ones', () => {
+  const lastTime = () => putFinished('old', NOW - 3 * 24 * 60 * 60_000, [bench(set(110, 10, true), set(110, 10, true))])
+  const typeWeight = async (user: ReturnType<typeof userEvent.setup>, number: number, weight: string) =>
+    user.type((await benchRow(number)).weight, `${weight}{Enter}`)
+  const expectSets = (...sets: SetEntry[]) => waitFor(async () => expect((await storedSets())[0]).toEqual(sets))
+
+  it('once it is done, to those after it that had the same weight, and no others', async () => {
+    await lastTime()
+    await putActive([
+      bench(set(45, 10), set(110, 10, true), set(110, 10), set(110, 10), set(120, 8)),
+      { exerciseId: 'squat', sets: [set(110, 10)] },
+    ])
+    const user = await open()
+    await typeWeight(user, 3, '135')
+    await expectSets(set(45, 10), set(110, 10, true), set(135, 10), set(110, 10), set(120, 8))
+    await user.click(await answerable('Done · set 3, Bench press'))
+    await expectSets(set(45, 10), set(110, 10, true), set(135, 10, true), set(135, 10), set(120, 8))
+    expect((await storedSets())[1]).toEqual([set(110, 10)])
+  })
+
+  it('goes by the weight that was lifted, not by those tried on the way', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(120, 10), set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '120')
+    await typeWeight(user, 1, '45')
+    await typeWeight(user, 1, '115')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(115, 10, true), set(120, 10), set(115, 10))
+  })
+
+  it('not from a warmup, but to a set whose reps were changed', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10), set(110, 10), set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '45')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(45, 10, true), set(110, 10), set(110, 10), set(110, 10))
+    fireEvent.click((await benchRow(3)).moreReps)
+    await typeWeight(user, 2, '120')
+    await user.click(await answerable('Done · set 2, Bench press'))
+    await expectSets(set(45, 10, true), set(120, 10, true), set(120, 11), set(120, 10))
+  })
+
+  it('a correction reaches only the sets that got their number from it', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10), set(110, 10), set(110, 10))])
+    const user = await open()
+    // A typing mistake, seen after Done.
+    await typeWeight(user, 1, '155')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(155, 10, true), set(155, 10), set(155, 10), set(155, 10))
+    await typeWeight(user, 4, '90')
+    await typeWeight(user, 1, '115')
+    await expectSets(set(115, 10, true), set(115, 10), set(115, 10), set(90, 10))
+    // From here on they go by set 2.
+    await user.click(await answerable('Close set 1, Bench press'))
+    await user.click(await answerable('Done · set 2, Bench press'))
+    await typeWeight(user, 1, '100')
+    await expectSets(set(100, 10, true), set(115, 10, true), set(115, 10), set(90, 10))
+    await typeWeight(user, 2, '120')
+    await expectSets(set(100, 10, true), set(120, 10, true), set(120, 10), set(90, 10))
+  })
+
+  it('a mistake is also repaired with Undo, and a warmup gives the sets their own number back', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10), set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '500')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(500, 10, true), set(500, 10), set(500, 10))
+    await benchRow(1)
+    await user.click(await answerable('Undo Bench press set 1'))
+    await typeWeight(user, 1, '115')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(115, 10, true), set(115, 10), set(115, 10))
+    await typeWeight(user, 1, '45')
+    await expectSets(set(45, 10, true), set(110, 10), set(110, 10))
+  })
+
+  it('a correction leaves alone what Use has set', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10), set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '100')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await user.click(await answerable(/^Use 115/))
+    await expectSets(set(100, 10, true), set(115, 10), set(115, 10))
+    await typeWeight(user, 1, '105')
+    await expectSets(set(105, 10, true), set(115, 10), set(115, 10))
+  })
+
+  it('leaves the reps alone when there is a last time or a target', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10))])
+    const user = await open()
+    fireEvent.click((await benchRow(1)).moreReps)
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(110, 11, true), set(110, 10))
+
+    cleanup()
+    await db.workouts.clear()
+    await putActive([{ ...bench(set(0, 10), set(0, 10)), targetReps: 10 }])
+    const again = await open()
+    fireEvent.click((await benchRow(1)).moreReps)
+    await again.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(0, 11, true), set(0, 10))
+  })
+
+  it('with the reps, for an exercise done for the first time', async () => {
+    await putActive([bench(set(0, 8), set(0, 8), set(0, 8))])
+    const user = await open()
+    await typeWeight(user, 1, '50')
+    await user.type((await benchRow(1)).reps, '12{Enter}')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(50, 12, true), set(50, 12), set(50, 12))
+  })
+
+  it('to a set added in the meantime, and leaves nothing behind in the finished workout', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '115')
+    await user.click(await button('Add set to Bench press'))
+    await line(2)
+    await typeWeight(user, 1, '120')
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(120, 10, true), set(115, 10))
+    await user.click(await answerable('Done · set 2, Bench press'))
+    await user.click(await answerable('Finish'))
+    await waitFor(async () => expect((await stored()).status).toBe('finished'))
+    expect(JSON.stringify(await stored())).not.toMatch(/before|from/)
+  })
+
+  it('keeps all as it was when it cannot be saved, and goes on with the next try', async () => {
+    await lastTime()
+    await putActive([bench(set(110, 10), set(110, 10))])
+    const user = await open()
+    await typeWeight(user, 1, '115')
+    await expectSets(set(115, 10), set(110, 10))
+    failNextSave()
+    await user.click(await answerable('Done · set 1, Bench press'))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect((await storedSets())[0]).toEqual([set(115, 10), set(110, 10)])
+    await user.click(await answerable('Done · set 1, Bench press'))
+    await expectSets(set(115, 10, true), set(115, 10))
   })
 })
 
@@ -789,12 +938,21 @@ describe('advice', () => {
     failNextSave()
     fireEvent.click(await button('Use 125'))
     await screen.findByRole('alert')
-    fireEvent.click((await benchRow(1)).moreWeight)
-    fireEvent.click((await benchRow(2)).moreReps)
-    fireEvent.click(await doneButton(2))
+    fireEvent.click((await benchRow(2)).moreWeight)
+    fireEvent.click((await benchRow(1)).moreReps)
+    fireEvent.click(await doneButton(1))
     await settle()
     expect(screen.getByRole('alert')).toBeVisible()
-    expect(await storedSets()).toEqual([[set(125, 12), set(120, 13)]])
+    expect(await storedSets()).toEqual([[set(120, 13), set(125, 12)]])
+  })
+
+  it('goes away once a heavier weight is used, so that it never takes weight off', async () => {
+    await lastTime(set(120, 12, true), set(120, 12, true))
+    await putActive([bench(set(120, 12), set(120, 12))])
+    const user = await open()
+    await button('Use 125')
+    await user.type((await benchRow(1)).weight, '140{Enter}')
+    await waitFor(() => expect(screen.queryByText('Try 125')).not.toBeInTheDocument())
   })
 
   it('logs the prefilled numbers when ignored', async () => {

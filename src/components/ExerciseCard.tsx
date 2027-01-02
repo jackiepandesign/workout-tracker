@@ -113,6 +113,13 @@ export default function ExerciseCard({
 
   function adviceLine() {
     if (!advice || !previous) return null
+    // Someone already lifting more than it says needs no advice, least of all a button that takes weight off.
+    if (
+      (advice.kind === 'heavier' || advice.kind === 'reps') &&
+      sets.some((s) => convert(s.weight, s.unit, unit) > advice.weight)
+    ) {
+      return null
+    }
     const { toChange, follows } = compareWithAdvice(advice, lastSets, previous.sets, sets, unit)
     // With the exercise in the workout twice, the advice is about the heavier entry.
     if (lastEntry !== undefined && toChange.length === 0 && !follows) return null

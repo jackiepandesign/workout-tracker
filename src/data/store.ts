@@ -1,13 +1,16 @@
 import type { Routine, SetEntry, Settings, StoredExercise, StoredSet, StoredWorkout } from '../types'
 import {
+  carryOn,
   cleanNote,
   countSets,
   finishWorkout,
   isTimed,
   nameKey,
   nextWithSetsLeft,
+  numbersOf,
   prefillSets,
   setsOfEntry,
+  takeBack,
 } from '../domain/workout'
 import { db } from './db'
 import { STARTER_EXERCISES } from './starterExercises'
@@ -164,32 +167,61 @@ export function setNote(workoutId: string, workoutExerciseId: string, note: stri
   })
 }
 
+/** Correcting a done set also corrects those that went on with its numbers, or a typing mistake would live on in them. */
 export function updateSet(workoutId: string, setId: string, patch: Partial<SetEntry>): Promise<void> {
-  return editActive(workoutId, (w) => {
-    const set = w.exercises.flatMap((e) => e.sets).find((s) => s.id === setId)
-    if (set) Object.assign(set, patch)
+  return editActive(workoutId, async (w) => {
+    const exercise = w.exercises.find((e) => e.sets.some((s) => s.id === setId))
+    const set = exercise?.sets.find((s) => s.id === setId)
+    if (!exercise || !set) return
+    if ('done' in patch) return void Object.assign(set, patch)
+    set.before ??= numbersOf(set)
+    if (set.from && 'weight' in patch) delete set.from
+    else if (set.from) Object.assign(set.from.had, patch)
+    Object.assign(set, patch)
+    if (set.done && takeBack(exercise.sets, setId)) await passOn(exercise, set)
   })
+}
+
+async function passOn(exercise: StoredExercise, set: StoredSet): Promise<void> {
+  const hasPlan = exercise.targetReps !== undefined || (await previousSets(exercise.exerciseId)) !== undefined
+  carryOn(exercise.sets, set, hasPlan, (await readSettings()).unit)
 }
 
 /** Changes those of the sets that are not done. */
 export function updateSetsLeft(workoutId: string, setIds: string[], patch: Partial<SetEntry>): Promise<void> {
   return editActive(workoutId, (w) => {
     for (const set of w.exercises.flatMap((e) => e.sets)) {
-      if (!set.done && setIds.includes(set.id)) Object.assign(set, patch)
+      if (set.done || !setIds.includes(set.id)) continue
+      Object.assign(set, patch)
+      delete set.before
+      delete set.from
     }
   })
 }
 
 /**
- * Marks a set done, starts the rest and, when it was the exercise's last one, moves on to the next exercise with
- * sets left. All in one step, so that the screen changes once. A set that is already done changes nothing.
+ * Marks a set done, lets the next ones go on with its numbers, starts the rest and, when it was the exercise's last
+ * one, moves on to the next exercise with sets left. All in one step, so that the screen changes once. A set that is
+ * already done changes nothing.
  */
 export function completeSet(workoutId: string, setId: string, restEndsAt: number): Promise<void> {
-  return editActive(workoutId, (w) => {
+  return editActive(workoutId, async (w) => {
     const exercise = w.exercises.find((e) => e.sets.some((s) => s.id === setId))
     const set = exercise?.sets.find((s) => s.id === setId)
     if (!exercise || !set || set.done) return
     set.done = true
+    const { from } = set
+    delete set.from
+    const others = exercise.sets.filter((s) => !s.done && s.from)
+    if (from && !set.before) {
+      // Done with the numbers it was given, so the others that were given them now go by this one.
+      set.before = from.had
+      for (const other of others) if (other.from!.id === from.id) other.from!.id = setId
+    } else if (set.before) {
+      takeBack(exercise.sets, setId)
+      for (const other of others) delete other.from
+      await passOn(exercise, set)
+    }
     w.restEndsAt = restEndsAt
     const isOver = countSets([exercise]).notDone === 0
     w.currentId = ((isOver && nextWithSetsLeft(w.exercises, exercise.id)) || exercise).id
@@ -202,7 +234,9 @@ export function addSet(workoutId: string, id: string): Promise<void> {
     const exercise = w.exercises.find((e) => e.id === id)
     if (!exercise) return
     const last = exercise.sets.at(-1)
-    const next = last ? [{ ...last, id: newId(), done: false }] : await prefilled(exercise.exerciseId, 1, exercise.lastEntry)
+    const next = last
+      ? [{ id: newId(), done: false, ...numbersOf(last), ...(last.from && { from: last.from }) }]
+      : await prefilled(exercise.exerciseId, 1, exercise.lastEntry)
     exercise.sets.push(...next)
   })
 }
@@ -245,7 +279,13 @@ export function finish(workoutId: string): Promise<boolean> {
     if (workout.status === 'finished') return true
     const finished = finishWorkout(workout, Date.now())
     if (!finished) return false
-    for (const exercise of finished.exercises) delete exercise.lastEntry
+    for (const exercise of finished.exercises) {
+      delete exercise.lastEntry
+      for (const set of exercise.sets) {
+        delete set.before
+        delete set.from
+      }
+    }
     await db.workouts.put(finished)
     return true
   })

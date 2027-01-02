@@ -38,6 +38,7 @@ test.beforeEach(async () => {
 test.afterEach(() => server.stop())
 
 interface StoredSet {
+  before?: unknown
   id: string
   weight: number
   unit: string
@@ -211,7 +212,13 @@ async function goOn(page: Page, before: Stored) {
   const secondsLeft = Math.ceil((activeOf(before).restEndsAt! - Date.now()) / 1000)
   const [minutes, seconds] = (await restTimer(page).getByRole('timer').textContent())!.split(':').map(Number)
   expect(Math.abs(minutes * 60 + seconds - secondsLeft)).toBeLessThanOrEqual(2)
-  expect(await readStored(page)).toEqual(expected)
+  const stored = await readStored(page)
+  // A number saved by this version also notes what it was before, until the set is done.
+  for (const set of activeOf(stored).exercises.flatMap((e) => e.sets)) {
+    if (set.before) expect(set.before).toEqual({ weight: 110, unit: 'lb', reps: 8 })
+    delete set.before
+  }
+  expect(stored).toEqual(expected)
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
 
   await logSet(page, 3, 'Bench press')

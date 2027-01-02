@@ -32,9 +32,15 @@ export interface Workout {
   exercises: WorkoutExercise[]
 }
 
+export type SetNumbers = Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'seconds'>
+
 /** Workouts as saved. The ids are unique and never reused, so an edit cannot reach the wrong set. */
 export interface StoredSet extends SetEntry {
   id: string
+  /** Only in the active workout, on a set changed by hand: the numbers it had before. */
+  before?: SetNumbers
+  /** Only in the active workout, on a set that goes on with another's numbers: that set, and what this one had before. */
+  from?: { id: string; had: SetNumbers }
 }
 
 export interface StoredExercise extends WorkoutExercise {

@@ -1,4 +1,4 @@
-import type { Exercise, SetEntry, Unit, Workout, WorkoutExercise } from '../types'
+import type { Exercise, SetEntry, SetNumbers, StoredSet, Unit, Workout, WorkoutExercise } from '../types'
 import { timesLabel } from './labels'
 import { convert } from './units'
 
@@ -44,6 +44,51 @@ export function setsOfEntry(workout: Workout, exerciseId: string, entry?: number
 /** Whether sets are durations. The exercise says so; only when it is missing do its sets have to tell. */
 export const isTimed = (exercise: Exercise | undefined, sets: SetEntry[]): boolean =>
   exercise ? exercise.timed === true : sets.some(s => s.seconds !== undefined)
+
+/** A weight below this part of the one before is a warmup or a one-off, and not the weight to go on with. */
+const WARMUP_BELOW = 0.75
+
+export const numbersOf = ({ weight, unit, reps, seconds }: SetEntry): SetNumbers => ({
+  weight,
+  unit,
+  reps,
+  ...(seconds !== undefined && { seconds }),
+})
+
+/**
+ * Lets the sets after a done one go on with its numbers, where it was changed by hand. Only those not done and that
+ * had the same number: a warmup or a pyramid stays as it is. Without a plan, as in an exercise done for the first time,
+ * this goes for reps and time too. With one, a set that came out shorter does not lower the aim of the next.
+ */
+export function carryOn(sets: StoredSet[], done: StoredSet, hasPlan: boolean, unit: Unit): void {
+  const { before } = done
+  if (!before) return
+  const weightOf = (s: SetNumbers) => convert(s.weight, s.unit, unit)
+  if (weightOf(done) < weightOf(before) * WARMUP_BELOW) return
+  for (const set of sets.slice(sets.indexOf(done) + 1)) {
+    if (set.done || weightOf(set) !== weightOf(before)) continue
+    const numbers: Partial<SetNumbers> = {}
+    if (weightOf(done) !== weightOf(before)) Object.assign(numbers, { weight: done.weight, unit: done.unit })
+    if (!hasPlan && set.reps === before.reps) numbers.reps = done.reps
+    if (!hasPlan && set.seconds !== undefined && set.seconds === before.seconds) numbers.seconds = done.seconds
+    if (Object.keys(numbers).length === 0) continue
+    set.from = { id: done.id, had: numbersOf(set) }
+    Object.assign(set, numbers)
+    if (set.before) Object.assign(set.before, numbers)
+  }
+}
+
+/** Gives the sets not done that went on with this one's numbers their own back. True if there were any. */
+export function takeBack(sets: StoredSet[], id: string): boolean {
+  const followers = sets.filter((s) => !s.done && s.from?.id === id)
+  for (const set of followers) {
+    const { had } = set.from!
+    Object.assign(set, had)
+    if (set.before) Object.assign(set.before, { weight: had.weight, unit: had.unit })
+    delete set.from
+  }
+  return followers.length > 0
+}
 
 export function prefillSets(
   previous: SetEntry[] | undefined,
