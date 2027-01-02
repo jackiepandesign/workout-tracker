@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { clockLabel } from '../domain/labels'
 import { parseAmount, parseSeconds, step as stepBy } from '../domain/units'
@@ -17,6 +17,7 @@ export default function Stepper({
   step,
   whole = false,
   time = false,
+  middle,
   onChange,
 }: {
   label: string
@@ -28,6 +29,8 @@ export default function Stepper({
   whole?: boolean
   /** The value is a duration in seconds, shown as m:ss. */
   time?: boolean
+  /** A button between − and +. */
+  middle?: ReactNode
   /** Saves the value; false if that failed. */
   onChange: (value: number) => Promise<boolean>
 }) {
@@ -74,7 +77,7 @@ export default function Stepper({
   useOnLeave(() => commit(entered()))
 
   return (
-    <div className="stepper">
+    <div className={middle ? 'stepper stepper-middle' : 'stepper'}>
       <button
         type="button"
         className="btn btn-icon"
@@ -113,6 +116,7 @@ export default function Stepper({
           {time && focused ? '90 or 1.30' : caption}
         </span>
       </span>
+      {middle}
       <button
         type="button"
         className="btn btn-icon"

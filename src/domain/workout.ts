@@ -56,6 +56,13 @@ export function supersetWith(exercises: StoredExercise[], id: string): StoredExe
   return [...exercises.slice(index + 1), ...exercises.slice(0, index)].filter((e) => e.superset === superset)
 }
 
+/** How long a timed set has been held, within what can be logged. */
+export const heldSeconds = (since: number, now: number): number =>
+  Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.floor((now - since) / 1000)))
+
+/** Long enough that a stray tap must not lose it. */
+export const isLongHold = (since: number, now: number): boolean => now - since > 10_000
+
 /** Where to go on after a set: the next one of its superset with sets left, or else of the workout. */
 export const nextInTurn = (exercises: StoredExercise[], id: string): StoredExercise | undefined =>
   supersetWith(exercises, id).find((e) => countSets([e]).notDone > 0) ?? nextWithSetsLeft(exercises, id)
@@ -168,6 +175,6 @@ export function finishWorkout<W extends Workout>(w: W, now: number): W | null {
     .filter(e => e.sets.length > 0)
   if (exercises.length === 0) return null
 
-  const { restEndsAt: _, currentId: __, ...rest } = w
+  const { restEndsAt: _, currentId: __, holding: ___, ...rest } = w
   return { ...rest, status: 'finished', finishedAt: now, exercises } as W
 }

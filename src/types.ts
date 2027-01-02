@@ -29,6 +29,8 @@ export interface Workout {
   routineId?: string
   /** Only in the active workout: the id of the exercise being shown, always one of its exercises. */
   currentId?: string
+  /** Only in the active workout: the timed set being held, and since when. */
+  holding?: { id: string; since: number }
   exercises: WorkoutExercise[]
 }
 

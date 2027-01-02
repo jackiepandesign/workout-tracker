@@ -175,6 +175,9 @@ function editActive(workoutId: string, edit: (w: StoredWorkout) => void | Promis
     const workout = await db.workouts.get(workoutId)
     if (workout?.status !== 'active') return
     await edit(workout)
+    // The clock ends with its set, however that went.
+    const isLeft = workout.exercises.some((e) => e.sets.some((s) => s.id === workout.holding?.id && !s.done))
+    if (!isLeft) delete workout.holding
     await db.workouts.put(workout)
   })
 }
@@ -256,14 +259,20 @@ export function updateSetsLeft(workoutId: string, setIds: string[], patch: Parti
 /**
  * Marks a set done, lets the next ones go on with its numbers, starts the rest and, when it was the exercise's last
  * one, moves on to the next exercise with sets left. In a superset it moves on after every set, to the next one of
- * it. All in one step, so that the screen changes once. A set that is already done changes nothing.
+ * it. All in one step, so that the screen changes once. A set that is already done changes nothing. A timed set gets
+ * the seconds it was held, if they are given.
  */
-export function completeSet(workoutId: string, setId: string, restEndsAt: number): Promise<void> {
+export function completeSet(workoutId: string, setId: string, restEndsAt: number, held?: number): Promise<void> {
   return editActive(workoutId, async (w) => {
     const exercise = w.exercises.find((e) => e.sets.some((s) => s.id === setId))
     const set = exercise?.sets.find((s) => s.id === setId)
     if (!exercise || !set || set.done) return
+    if (held !== undefined && held !== set.seconds) {
+      set.before ??= numbersOf(set)
+      set.seconds = held
+    }
     set.done = true
+    delete w.holding
     const { from } = set
     delete set.from
     const others = exercise.sets.filter((s) => !s.done && s.from)
@@ -280,6 +289,16 @@ export function completeSet(workoutId: string, setId: string, restEndsAt: number
     const isOver = countSets([exercise]).notDone === 0
     const inSuperset = supersetWith(w.exercises, exercise.id).some((e) => countSets([e]).notDone > 0)
     w.currentId = (((isOver || inSuperset) && nextInTurn(w.exercises, exercise.id)) || exercise).id
+  })
+}
+
+/** Starts the clock of a timed set, which ends the rest, or stops it when no set is given. */
+export function setHolding(workoutId: string, holding?: StoredWorkout['holding']): Promise<void> {
+  return editActive(workoutId, (w) => {
+    if (holding) {
+      w.holding = holding
+      delete w.restEndsAt
+    } else delete w.holding
   })
 }
 

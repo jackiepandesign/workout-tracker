@@ -14,7 +14,8 @@ A web app for logging strength workouts on your phone. It works offline and need
 It is made for one moment: breathing hard, phone at arm's length, one thumb, a few seconds.
 
 - **One exercise fills the screen**, with last time's numbers already filled in. Most sets take one tap.
-- **Every exercise is one tap away**, for supersets and for skipping ahead when equipment is taken.
+- **Every exercise is one tap away**, for skipping ahead when equipment is taken. Linked as a **superset**, they take turns by
+  themselves.
 - **Color says one thing each:** green is done, blue is rest, violet is a suggestion, yellow is a new best.
 - **Accidents do nothing.** The second tap of a double tap is ignored, and ending a workout early asks first.
 - **Your data stays yours.** It lives on the phone, works without a signal, and comes out as a backup or a spreadsheet.

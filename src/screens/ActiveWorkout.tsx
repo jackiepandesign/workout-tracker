@@ -8,6 +8,7 @@ import ExerciseList from '../components/ExerciseList'
 import ExerciseTabs, { WorkoutSteps } from '../components/ExerciseTabs'
 import ExercisePicker from '../components/ExercisePicker'
 import Question from '../components/Question'
+import { type Holding } from '../components/SetFocus'
 import SaveError from '../components/SaveError'
 import { saveTyping } from '../components/saveTyping'
 import { showTogether } from '../components/showTogether'
@@ -26,6 +27,7 @@ import {
   readSettings,
   removeExercise,
   setCurrent,
+  setHolding,
   setSuperset,
   swapExercise,
   updateSet,
@@ -34,7 +36,7 @@ import { beatsBest } from '../domain/coach'
 import { exerciseLabels, plural, setLabel, timeOfSet } from '../domain/labels'
 import { personalBest } from '../domain/stats'
 import { convert } from '../domain/units'
-import { countSets, isTimed, nextInTurn, nextWithSetsLeft, supersetWith } from '../domain/workout'
+import { countSets, heldSeconds, isTimed, nextInTurn, nextWithSetsLeft, supersetWith } from '../domain/workout'
 import { navigate } from '../router'
 import type { Exercise, Settings, StoredWorkout } from '../types'
 import { useKeyboardInset } from '../useKeyboardInset'
@@ -140,7 +142,9 @@ function Logger({
   // The set the user opened by tapping it. One that was not done then closes once it is.
   const [opened, setOpened] = useState<{ id: string; wasDone: boolean }>()
   const openSet =
-    current?.sets.find((s) => s.id === opened?.id && (opened.wasDone || !s.done)) ?? current?.sets.find((s) => !s.done)
+    current?.sets.find((s) => s.id === opened?.id && (opened.wasDone || !s.done)) ??
+    current?.sets.find((s) => s.id === workout.holding?.id) ??
+    current?.sets.find((s) => !s.done)
 
   // The latest set marked done, which may be a new best.
   const [latestId, setLatestId] = useState<string>()
@@ -177,20 +181,35 @@ function Logger({
   }
 
   function markDone(setId: string) {
-    const restEndsAt = Date.now() + settings.restSeconds * 1000
+    const now = Date.now()
+    const restEndsAt = now + settings.restSeconds * 1000
+    const held = workout.holding?.id === setId ? heldSeconds(workout.holding.since, now) : undefined
     saveTyping()
     unlockBeep()
     askedToMove.current = false
     setOpened({ id: setId, wasDone: false })
     setLatestId(setId)
     save(`${setId} done`, async () => {
-      if (!takeFailedEdit(setId)) await completeSet(workout.id, setId, restEndsAt)
+      if (!takeFailedEdit(setId)) await completeSet(workout.id, setId, restEndsAt, held)
     })
   }
 
   function undoSet(setId: string) {
     saveTyping()
+    // Back to the set being held, if there is one.
+    if (workout.holding) setOpened(undefined)
     save(`${setId} done`, () => updateSet(workout.id, setId, { done: false }))
+  }
+
+  const holding: Holding = {
+    current: workout.holding,
+    start(setId) {
+      const since = Date.now()
+      saveTyping()
+      unlockBeep()
+      save('clock', () => setHolding(workout.id, { id: setId, since }))
+    },
+    cancel: () => save('clock', () => setHolding(workout.id)),
   }
 
   const remove: Actions['remove'] = (key, change) => {
@@ -301,11 +320,12 @@ function Logger({
         run: () => {
           saveTyping()
           // Back from a correction to the exercise of the superset whose turn it is.
+          const isHeldHere = current.sets.some((s) => s.id === workout.holding?.id)
           const turn = supersetWith(workout.exercises, current.id).find((e) => {
             const other = countSets([e])
             return other.notDone > 0 && other.done < countSets([current]).done
           })
-          if (turn) moveTo(turn.id)
+          if (turn && !isHeldHere) moveTo(turn.id)
           else setOpened(undefined)
         },
       }
@@ -399,6 +419,7 @@ function Logger({
             choseSet.current = true
             setOpened({ id: set.id, wasDone: set.done })
           }}
+          holding={holding}
           supersetLabels={supersetWith(workout.exercises, current.id).map((e) => labelOf(e.id))}
           onSwap={() => openSwap(current.id, labels[index])}
           onSuperset={workout.exercises.length > 1 ? () => openSuperset(current.id) : undefined}

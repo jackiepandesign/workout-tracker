@@ -91,8 +91,11 @@ const benchRow = async (number = 1) => {
   }
 }
 
+// One for all tests, because the app keeps the first audio context it makes.
+const start = vi.fn()
+
 function stubAudio() {
-  const start = vi.fn()
+  start.mockClear()
   const node = () => ({
     connect: (next: unknown) => next,
     frequency: {},
@@ -577,6 +580,177 @@ describe('superset', () => {
     await user.click(await answerable(/^Squat/))
     expect(await screen.findByRole('alert')).toBeVisible()
     expect(await links()).toEqual([undefined, undefined])
+  })
+})
+
+describe('the clock of a timed set', () => {
+  const plank = (...seconds: number[]): WorkoutExercise => ({
+    exerciseId: 'plank',
+    sets: seconds.map((s) => ({ weight: 0, unit: 'lb', reps: 0, seconds: s, done: false })),
+  })
+  const times = async () => (await stored()).exercises[0].sets.map((s) => [s.seconds, s.done])
+  const start = async (user: ReturnType<typeof userEvent.setup>, number = 1) =>
+    user.click(await answerable(`Start the clock, Plank set ${number}`))
+  const clock = (number = 1) => screen.findByRole('timer', { name: `Time held, Plank set ${number}` })
+  const done = async (user: ReturnType<typeof userEvent.setup>, number = 1) =>
+    user.click(await answerable(`Done · set ${number}, Plank`))
+  /** To this long after the start, whatever time the test itself took. */
+  const hold = async (seconds: number) => {
+    const { since } = (await stored()).holding!
+    act(() => {
+      vi.setSystemTime(since + seconds * 1000)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  const started = () => waitFor(async () => expect((await stored()).holding).toBeDefined())
+
+  it('ends the rest, counts on past the planned time, and Done logs what was held', async () => {
+    await putFinished('old', NOW - 3 * 24 * 60 * 60_000, [plank(55, 55)])
+    await putActive([plank(55, 55)], { restEndsAt: NOW + 60_000 })
+    const beeps = stubAudio()
+    const user = await open()
+    await start(user)
+    await clock()
+    await started()
+    expect((await stored()).restEndsAt).toBeUndefined()
+    await hold(40)
+    expect(await clock()).toHaveTextContent('0:40')
+    expect(screen.getByText('of 0:55')).toBeVisible()
+    expect(beeps).not.toHaveBeenCalled()
+    await hold(55.2)
+    expect(await screen.findByText('0:55 reached')).toBeVisible()
+    await waitFor(() => expect(beeps).toHaveBeenCalledTimes(1))
+    await hold(62.4)
+    await done(user)
+    await waitFor(async () => expect(await times()).toEqual([[62, true], [55, false]]))
+    expect((await stored()).holding).toBeUndefined()
+    expect(beeps).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs a shorter hold, and Cancel keeps the planned time', async () => {
+    await putActive([{ ...plank(55, 55), targetReps: undefined }])
+    await putFinished('old', NOW - 3 * 24 * 60 * 60_000, [plank(55, 55)])
+    const user = await open()
+    await start(user)
+    await started()
+    await hold(9)
+    await user.click(await answerable('Cancel the clock, Plank set 1'))
+    await waitFor(async () => expect((await stored()).holding).toBeUndefined())
+    expect(await times()).toEqual([[55, false], [55, false]])
+    await start(user)
+    await started()
+    await hold(31)
+    await done(user)
+    await waitFor(async () => expect(await times()).toEqual([[31, true], [55, false]]))
+  })
+
+  it('without Start, Done logs the planned time', async () => {
+    await putActive([plank(55)])
+    const user = await open()
+    await done(user)
+    await waitFor(async () => expect(await times()).toEqual([[55, true]]))
+  })
+
+  it('goes on when the app is opened again', async () => {
+    await putActive([plank(55)])
+    const user = await open()
+    await start(user)
+    await started()
+    cleanup()
+    await hold(25)
+    await open()
+    expect(await clock()).toHaveTextContent('0:25')
+  })
+
+  it('keeps the held time when it cannot be saved at once', async () => {
+    await putActive([plank(55)])
+    const user = await open()
+    await start(user)
+    await started()
+    await hold(40)
+    failNextSave()
+    await done(user)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await times()).toEqual([[55, false]])
+    await hold(44)
+    await done(user)
+    await waitFor(async () => expect(await times()).toEqual([[44, true]]))
+  })
+
+  it('opens the set being held, also after opening the app again', async () => {
+    await putActive([plank(55, 50)])
+    const user = await open()
+    await user.click(await line(2))
+    await start(user, 2)
+    await started()
+    await hold(20)
+    cleanup()
+    await open()
+    expect(await clock(2)).toBeVisible()
+    await hold(30)
+    await done(user, 2)
+    await waitFor(async () => expect(await times()).toEqual([[55, false], [30, true]]))
+  })
+
+  it('goes back to the set being held after Undo or Close of another one, also in a superset', async () => {
+    await putActive([plank(55, 55, 55), bench(set(50, 10), set(50, 10))])
+    await setSuperset('now', 'e0', 'e1', true)
+    const user = await open()
+    await done(user)
+    await user.click(await answerable(/^Go to Plank/))
+    await start(user, 2)
+    await started()
+    await hold(30)
+    await user.click(await line(1))
+    await user.click(await answerable('Close set 1, Plank'))
+    expect(await clock(2)).toBeVisible()
+    await user.click(await line(1))
+    await user.click(await answerable('Undo Plank set 1'))
+    expect(await clock(2)).toBeVisible()
+    await done(user, 2)
+    await waitFor(async () => expect(await times()).toEqual([[55, false], [30, true], [30, false]]))
+  })
+
+  it('asks before Remove drops a longer hold', async () => {
+    await putActive([plank(55, 55)])
+    const user = await open()
+    await start(user)
+    await started()
+    await hold(40)
+    await user.click(await answerable('Remove Plank set 1'))
+    await user.click(await answerable('Keep set'))
+    expect(await clock()).toBeVisible()
+    await user.click(await answerable('Remove Plank set 1'))
+    await user.click(await answerable('Yes, remove'))
+    await waitFor(async () => expect(await times()).toEqual([[55, false]]))
+  })
+
+  it('asks before a longer hold is dropped', async () => {
+    await putActive([plank(55)])
+    const user = await open()
+    await start(user)
+    await started()
+    await hold(40)
+    await user.click(await answerable('Cancel the clock, Plank set 1'))
+    await user.click(await answerable('Keep going'))
+    expect((await stored()).holding).toBeDefined()
+    expect(await clock()).toBeVisible()
+    await user.click(await answerable('Cancel the clock, Plank set 1'))
+    await user.click(await answerable('Yes, drop it'))
+    await waitFor(async () => expect((await stored()).holding).toBeUndefined())
+    expect(await times()).toEqual([[55, false]])
+  })
+
+  it('ends with its set, and is not there for weights', async () => {
+    await putActive([plank(55, 55), bench(set(50, 10))])
+    const user = await open()
+    await start(user)
+    await started()
+    await user.click(await answerable('Remove Plank set 1'))
+    await waitFor(async () => expect((await stored()).holding).toBeUndefined())
+    await user.click(await answerable(/^Go to Bench press/))
+    await benchRow(1)
+    expect(screen.queryByRole('button', { name: /^Start the clock/ })).toBeNull()
   })
 })
 

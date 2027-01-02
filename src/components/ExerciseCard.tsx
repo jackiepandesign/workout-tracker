@@ -10,7 +10,7 @@ import AdviceLine from './AdviceLine'
 import { ignoreDoubleTap } from './doubleTap'
 import SavedNoteField from './NoteField'
 import { saveTyping } from './saveTyping'
-import SetFocus from './SetFocus'
+import SetFocus, { type Holding } from './SetFocus'
 
 /** What the exercise needs to change the workout. The functions return false when nothing was saved. */
 export interface Actions {
@@ -68,6 +68,7 @@ export default function ExerciseCard({
   finished,
   openId,
   actions,
+  holding,
   supersetLabels,
   onOpenSet,
   onSwap,
@@ -83,6 +84,7 @@ export default function ExerciseCard({
   /** The set shown with its controls. */
   openId?: string
   actions: Actions
+  holding: Holding
   /** The exercises done in turn with it, the next one first. */
   supersetLabels: string[]
   onOpenSet: (set: StoredSet) => void
@@ -167,6 +169,7 @@ export default function ExerciseCard({
         openId={openId}
         timed={timed}
         unit={unit}
+        holding={holding}
         onOpen={(set) => {
           saveTyping()
           onOpenSet(set)

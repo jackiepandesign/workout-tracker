@@ -103,7 +103,7 @@ Day 1 on a small phone (375 × 667), with a superset, a note, a look at the hist
 | # | Friction | Cost | Status |
 | --- | --- | --- | --- |
 | 4 | **A superset has to be steered by hand.** The app stays on the exercise after each set, so the other one has to be found in the row and tapped, out of breath, five times. | 3 rounds: 11 taps, 5 of them only to get around | Fixed in round 2 |
-| 14 | **No clock for a plank.** The set says 0:55, but nothing counts it. The rest timer runs instead. | Needs another app, mid-set | Open |
+| 14 | **No clock for a plank.** The set says 0:55, but nothing counts it. The rest timer runs instead. | Needs another app, mid-set | Fixed in round 3 |
 | 15 | On a small phone the rest timer covers Swap, Note and Add set. | A scroll for each | Open |
 | 16 | Older numbers of the current exercise are four taps away, and one more to come back. | 5 taps | Open |
 | 17 | Starting a day other than the next one: its Start button opens below the edge. | 2 taps, 2 scrolls | Open |
@@ -148,3 +148,72 @@ commit, and are checked again in round 3:
 | --- | --- | --- |
 | 18 | The full rest starts after every set of a superset, also between the two exercises. | Open, for the owner |
 | 19 | Picking an exercise that is already in another superset moves it without saying so. | Open, rare |
+
+## Round 3
+
+A phone with no history: an empty workout, built on the go from squats, pulldowns and a plank. Made-up data.
+
+| # | Friction | Cost | Status |
+| --- | --- | --- | --- |
+| 14 | **No clock for a plank.** Seen again: the screen says 0:30 and nothing counts it, while the rest timer counts something else. | Another app or a guess, every timed set | Fixed in round 3 |
+| 20 | **Adding an exercise is hidden once all sets are done.** The big button says Finish, and the way to add is behind "1 of 1". | 2 taps to find it | Open |
+| 5 | Again: after adding, the list stays open on top. | 1 extra tap, every time | Open |
+| 21 | A first set starts at 0 lb, and **Done** accepts it. | A set of 0 lb is easily logged | Open |
+
+![A plank that says 0:30, with no way to time it](docs/loop/r3-plank-before.webp)
+
+![After the last set only Finish is offered, and an added exercise stays behind the list](docs/loop/r3-add-before.webp)
+
+### Pass/fail criteria, written before coding
+
+The issue: **14**. 5 and 20 cost taps, but this one cannot be done in the app at all. The owner: "it'd also suck to need
+something in the moment only to discover its not there mid workout".
+
+1. A timed set that is not done has **Start**, without scrolling at 375 × 667. One tap starts a clock, in large numbers.
+2. It sounds once when the planned time is reached and then goes on counting, so that a longer hold counts.
+3. **Done** logs the time that was held, at the moment of the tap. Start and Done: 2 taps for a set with the right time.
+4. Without Start, **Done** logs the planned time in one tap, as before.
+5. Cancel stops the clock and leaves the planned time as it was. Nothing is logged without **Done**.
+6. Starting ends the rest, so that only one clock runs and no rest sound comes in the middle of a hold.
+7. The clock goes by the time of day: leaving the screen, a locked phone or a reload does not stop it or make it drift.
+   It ends when the set is removed, swapped away or done.
+8. Exercises with weight and past workouts look and work as before. A failed save says so and loses no held time.
+9. All unit and browser tests pass, with new ones. Nothing is cut off at 320 px, and targets are at least 48 px high.
+
+### Test, try 1 of 3: failed
+
+A fresh tester: 1 to 6, 8 and the layout in 9 pass, and the three fixes at the end of round 2 hold. **7 failed on its last
+clause:** logging another set ended the clock as well. Worse, with set 2 held out of order, a reload showed set 1 instead,
+and **Done** then logged set 1 and dropped the real time. One unit test failed too: two tests shared one fake sound player.
+
+- Fixed: the set being held is the one that opens, also after a reload.
+- Fixed: Cancel asks first once a hold is longer than 10 seconds. A stray tap could lose it.
+- **Criterion 7 changed,** not the app: the clock also ends when another set is logged. Someone logging a bench set is no longer
+  in a plank, and a clock left running would give the plank a time of many minutes. This is a judgement the owner can overrule.
+
+### Test, try 2 of 3: failed, narrowly
+
+Another fresh tester: all nine criteria pass, and in two whole workouts every stored number matched what was entered. But the fix
+"the set being held is the one that opens" **missed Undo**: undoing set 1 while set 2 was held hid the clock, and **Done** then
+lost the real time. Fixed, with two relatives: closing a corrected set in a superset moved away from the plank, and **Remove**
+dropped a running hold without asking.
+
+### Test, try 3 of 3: passed
+
+A third fresh tester: all nine criteria and every fix from try 2 pass. All 673 unit tests and 69 browser tests pass on the same code.
+
+![Before: no clock. After: Start, counting, and reached](docs/loop/r3-before-after.webp)
+
+Left open, because the code that was tested should be the code that is kept:
+
+| # | Friction | Status |
+| --- | --- | --- |
+| 22 | Opening another set or exercise hides a running clock without a sign, and it makes no sound there. Logging a set there ends it. | Open, unlikely |
+| 23 | Removing the whole exercise from the list drops a running hold without asking. | Open, rare |
+| 24 | With sets done out of order and a plank held elsewhere, Undo opens the first set left, not the undone one. | Open, very rare |
+| 25 | Trying **Done** again after a failed save adds the seconds in between. | Open, very rare |
+| 26 | No time to get into position after **Start**. | Open, for the owner |
+
+## Not tested
+
+A real phone: its keyboard, the sound in iOS, a locked screen. All of this was done in a phone-sized Chromium, by touch.

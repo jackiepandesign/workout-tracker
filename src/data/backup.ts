@@ -102,6 +102,8 @@ export function parseBackup(json: string): Backup {
     check(workout.restEndsAt === undefined || isNumber(workout.restEndsAt))
     // The routine may have been deleted since.
     check(workout.routineId === undefined || isText(workout.routineId))
+    // A clock from when the file was made says nothing now.
+    delete workout.holding
     const entries = list(workout.exercises)
     check(workout.currentId === undefined || isText(workout.currentId))
     // It only says what to show, so a wrong one is no reason to refuse the data.

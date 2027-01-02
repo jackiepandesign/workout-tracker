@@ -146,6 +146,33 @@ spreadsheets (`61ce2ba`).
 - *Outcome:* paused. The first icon stays until there is a better one, and nothing from these rounds went live.
 - *Learned:* asking for icons the owner likes should have come before round 1, not after round 2.
 
+### 2 January 2027: from principles to fixes, in a loop
+
+**The request.** Write down who the app is for and what great feels like. Then, up to three times: do a whole workout, log what
+gets in the way, fix the worst of it, and let someone else try to break the fix.
+
+**The interview.** Four questions, and [PRINCIPLES.md](../PRINCIPLES.md) from the answers. It settles arguments: real use in the gym
+comes first, then another lifter, then the portfolio. "It shouldn't get in the way, but it's there when I need it."
+
+| Round | Worst friction found | Result | Tries |
+| --- | --- | --- | --- |
+| 1 | A changed weight was forgotten after every set | 3 sets 10 lb heavier: 9 taps, now 5 | 3 |
+| 2 | A superset had to be steered by hand | 3 rounds: 11 taps, now 8, and 6 the next time | 1 |
+| 3 | A plank had no clock | Start and Done, with the real time logged | 3 |
+
+![Before and after: the weight stays for the next set](loop/r1-before-after.webp)
+
+- *Criteria first:* what counts as passed was written in [BACKLOG.md](../BACKLOG.md) before any code. Taps were counted, not guessed.
+- *A fresh tester each time:* an agent that had not seen the code being written. Each one found something real, also in the
+  versions that passed.
+- *Thrown away:* the first two designs of round 1. They passed on a weight while it was still being typed, and every fix needed
+  another rule. Passing it on when the set is done needed fewer, because what was lifted is what counts.
+- *Guide, not decide:* the app does not guess that two exercises are a superset. It is told once, and remembers.
+- *Criteria that were wrong:* two were changed after a test, each with the reason next to it.
+- *A wrong picture:* the first before-and-after image of round 1 showed the new version twice. It was found by looking at it, and
+  taken again from the old code.
+- *Commits:* `dc60796`, `dfc82e4`, and the one that adds this entry. Not merged and not live.
+
 ## Next
 
 - Richer analytics, with the muscle colors for comparison.

@@ -2,6 +2,20 @@
 
 What changed for the person using the app, newest first. The reasons are in the [process log](docs/process.md).
 
+## Not live yet
+
+On the branch `claude/principles-loop`. What was tested, and how, is in the [backlog](BACKLOG.md).
+
+### Added
+- **Supersets.** Link two or more exercises once, and **Done** shows the next one after every set. Starting the same routine
+  again remembers it.
+- **A clock for timed sets.** **Start** counts the hold, sounds at the planned time and goes on. **Done** logs the time held.
+
+### Changed
+- The weight of a done set goes on to the sets after it that had the same one. In an exercise done for the first time, the reps
+  or time do too. Warmups and pyramids stay as they are, and correcting the set corrects the others.
+- A suggestion no longer offers less weight than is already on the bar.
+
 ## Version 3 (1 January 2027, live)
 
 ### Added

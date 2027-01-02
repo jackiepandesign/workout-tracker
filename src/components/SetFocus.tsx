@@ -1,12 +1,22 @@
 import { useState } from 'react'
 import { setLabel, timeOfSet } from '../domain/labels'
 import { convert, SECONDS_STEP, WEIGHT_STEP } from '../domain/units'
+import { isLongHold } from '../domain/workout'
 import type { SetEntry, StoredSet, Unit } from '../types'
 import { ignoreDoubleTap } from './doubleTap'
+import HoldClock from './HoldClock'
 import Question from './Question'
 import Stepper from './Stepper'
 
 const REPS_STEP = 1
+
+/** The clock for timed sets. */
+export interface Holding {
+  /** The set being held, and since when. */
+  current?: { id: string; since: number }
+  start: (setId: string) => void
+  cancel: () => void
+}
 
 const Check = () => (
   <svg className="set-check" viewBox="0 0 24 24" aria-hidden="true">
@@ -24,6 +34,7 @@ export default function SetFocus({
   openId,
   timed,
   unit,
+  holding,
   onOpen,
   onChange,
   onUndo,
@@ -36,6 +47,8 @@ export default function SetFocus({
   timed: boolean
   /** To show and enter weights in. Missing means the unit of each set. */
   unit?: Unit
+  /** Missing for a past workout, where there is nothing to time. */
+  holding?: Holding
   onOpen: (set: StoredSet) => void
   /** Saves the change; false if that failed. */
   onChange: (setId: string, patch: Partial<SetEntry>) => Promise<boolean>
@@ -57,6 +70,7 @@ export default function SetFocus({
               set={set}
               timed={timed}
               unit={unit ?? set.unit}
+              holding={holding}
               onChange={(patch) => onChange(set.id, patch)}
               onUndo={onUndo && (() => onUndo(set.id))}
               onRemove={() => onRemove(set.id)}
@@ -88,6 +102,7 @@ function OpenSet({
   set,
   timed,
   unit,
+  holding,
   onChange,
   onUndo,
   onRemove,
@@ -97,11 +112,13 @@ function OpenSet({
   set: StoredSet
   timed: boolean
   unit: Unit
+  holding?: Holding
   onChange: (patch: Partial<SetEntry>) => Promise<boolean>
   onUndo?: () => void
   onRemove: () => Promise<unknown> | void
 }) {
   const [confirming, setConfirming] = useState(false)
+  const since = holding?.current?.id === set.id ? holding.current.since : undefined
 
   return (
     <>
@@ -133,19 +150,46 @@ function OpenSet({
             type="button"
             className="btn btn-ghost set-remove"
             aria-label={`Remove ${label}`}
-            onClick={(event) => (set.done && onUndo ? setConfirming(true) : ignoreDoubleTap(event, onRemove()))}
+            onClick={(event) => {
+              const isLoss = (set.done && onUndo) || (since !== undefined && isLongHold(since, Date.now()))
+              if (isLoss) setConfirming(true)
+              else ignoreDoubleTap(event, onRemove())
+            }}
           >
             Remove
           </button>
         </div>
         <div className="set-steppers">
-          {timed ? (
+          {timed && holding && since !== undefined ? (
+            <HoldClock
+              label={label}
+              since={since}
+              planned={set.seconds ?? 0}
+              onCancel={holding.cancel}
+            />
+          ) : timed ? (
             <Stepper
               label={`time, ${label}`}
               caption="min:sec"
               value={set.seconds ?? 0}
               step={SECONDS_STEP}
               time
+              middle={
+                holding &&
+                !set.done && (
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`Start the clock, ${label}`}
+                    onClick={(event) => {
+                      ignoreDoubleTap(event)
+                      holding.start(set.id)
+                    }}
+                  >
+                    Start
+                  </button>
+                )
+              }
               onChange={(seconds) => onChange({ seconds })}
             />
           ) : (
@@ -171,7 +215,7 @@ function OpenSet({
       </div>
       {confirming && (
         <Question
-          text={`Remove ${label}? It is done.`}
+          text={`Remove ${label}? ${set.done ? 'It is done.' : 'Its clock is running.'}`}
           confirm="Yes, remove"
           cancel="Keep set"
           danger

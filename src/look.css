@@ -419,6 +419,51 @@ a {
   grid-area: field;
 }
 
+/* A timed set, with Start between − and +. */
+.set-open .stepper-middle {
+  grid-template-areas: 'field field field' 'less middle more';
+  grid-template-columns: 1fr 1.3fr 1fr;
+}
+
+/* While it is held, the clock takes the place of the number, at the same size. */
+.set-open .stepper-hold {
+  grid-template-areas: 'field' 'middle';
+  grid-template-columns: 1fr;
+  grid-template-rows: auto auto;
+}
+
+.set-open .stepper-middle > .btn:not(.btn-icon),
+.set-open .stepper-hold > .btn:last-of-type {
+  grid-area: middle;
+  font-size: 1.0625rem;
+  font-weight: 550;
+}
+
+.stepper-hold > .card {
+  grid-area: middle;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  text-align: center;
+}
+
+.hold-time {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 78px;
+  padding-bottom: 18px;
+  font-size: clamp(3rem, 16.5vw, 4.25rem);
+  font-weight: 450;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+
+.set-open .hold-reached {
+  color: var(--accent);
+  font-weight: 550;
+}
+
 .set-open .stepper .input {
   height: 78px;
   padding: 0 0 18px;
@@ -469,7 +514,12 @@ a {
     font-size: clamp(2.25rem, 12vw, 3rem);
   }
 
-  .set-open .stepper {
+  .hold-time {
+    height: 62px;
+    font-size: clamp(2.25rem, 12vw, 3rem);
+  }
+
+  .set-open .stepper:not(.stepper-hold) {
     grid-template-rows: auto 48px;
   }
 
